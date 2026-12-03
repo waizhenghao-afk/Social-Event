@@ -58,13 +58,11 @@ Students can:
 
 The system validates registration requests to prevent duplicate registrations and enforce capacity and deadline rules.
 
-### 5. Organiser Application and AI-Assisted Assessment
+### 5. Organiser Application and Approval
 
-All users share one registration and login system. Every new account starts with normal user permissions.
+Users can apply to become organisers through the website by submitting an organiser application. All applications are reviewed manually by an administrator.
 
-Users can apply to become organisers. Applications are reviewed by administrators, with AI assisting by identifying missing information, inconsistencies and areas requiring further verification.
-
-AI provides an assessment but does not make the final approval decision. Administrators retain responsibility for approving or rejecting applications.
+Administrators can review application details and supporting information before approving or rejecting an application. Approved applicants receive organiser permissions while retaining access to all normal user features. Rejected applicants continue using their accounts as normal users.
 
 ### 6. Organiser Dashboard
 
