@@ -1,9 +1,9 @@
 # Social-Event
-# UM EventHub
+# HappenU
 
 **Discover. Participate. Connect.**
 
-UM EventHub is a university event-discovery and management platform designed for the Universiti Malaya (UM) community. It aims to centralise event information that is currently scattered across social media accounts, WhatsApp groups and other communication channels.
+HappenU is a university event-discovery and management platform designed for the Universiti Malaya (UM) community. It aims to centralise event information that is currently scattered across social media accounts, WhatsApp groups and other communication channels.
 
 The platform allows students to discover events, receive personalised recommendations, register for activities and manage their registrations. Approved organisers can submit and manage events, while administrators oversee organiser applications and platform activities.
 
@@ -155,7 +155,7 @@ Additional features may be considered depending on development time and project 
 
 - **Institution:** Universiti Malaya
 - **Course:** Fundamentals of Programming (FOP)
-- **Project Name:** UM EventHub
+- **Project Name:** HappenU
 - **Selected Track:** Track 7 – Community & Social Impact
 - **Backend Language:** Java
 
