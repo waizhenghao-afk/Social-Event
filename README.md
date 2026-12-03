@@ -100,7 +100,7 @@ Administrators can:
 
 ## Proposed System Architecture
 
-UM EventHub follows a frontend-backend architecture.
+HappenU follows a frontend-backend architecture.
 
 **Frontend**
 - Provides the website interface.
@@ -161,8 +161,8 @@ Additional features may be considered depending on development time and project 
 
 **Project Status:** In Development
 
-This repository contains the source code and documentation for the UM EventHub group project.
+This repository contains the source code and documentation for the HappenU group project.
 
 ---
 
-**UM EventHub — Bringing UM events and opportunities together in one place.**
+**HappenU — Bringing UM events and opportunities together in one place.**
