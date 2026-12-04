@@ -1,0 +1,369 @@
+package com.happenu.storage;
+
+import com.happenu.exception.DataPersistenceException;
+import com.happenu.manager.EventManager;
+import com.happenu.manager.FavouriteManager;
+import com.happenu.manager.InteractionManager;
+import com.happenu.manager.OrganiserApplicationManager;
+import com.happenu.manager.RegistrationManager;
+import com.happenu.manager.UserManager;
+import com.happenu.model.AILogEntry;
+import com.happenu.model.AdminUser;
+import com.happenu.model.Event;
+import com.happenu.model.Favourite;
+import com.happenu.model.OrganiserApplication;
+import com.happenu.model.Registration;
+import com.happenu.model.StudentUser;
+import com.happenu.model.User;
+import com.happenu.model.UserInteraction;
+import com.happenu.model.VerifiedOrganiserUser;
+import com.happenu.util.TextCodec;
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.OutputStreamWriter;
+import java.nio.charset.StandardCharsets;
+
+/**
+ * Handles all text-file persistence (.txt) for HappenU:
+ * users.txt, events.txt, registrations.txt, favourites.txt,
+ * organiser_applications.txt, interactions.txt, ai_log.txt, and exported reports.
+ */
+public class FileManager {
+    private final File dataDir;
+    private final File reportsDir;
+
+    public FileManager(String dataDirPath, String reportsDirPath) {
+        this.dataDir = new File(dataDirPath);
+        this.reportsDir = new File(reportsDirPath);
+        ensureDirectories();
+    }
+
+    public File getDataDir() {
+        return dataDir;
+    }
+
+    public File getReportsDir() {
+        return reportsDir;
+    }
+
+    public boolean hasExistingData() {
+        File usersFile = new File(dataDir, "users.txt");
+        return usersFile.exists() && usersFile.length() > 0;
+    }
+
+    private void ensureDirectories() {
+        if (!dataDir.exists()) {
+            dataDir.mkdirs();
+        }
+        if (!reportsDir.exists()) {
+            reportsDir.mkdirs();
+        }
+    }
+
+    // --- USERS ---
+
+    public void saveUsers(User[] users) throws DataPersistenceException {
+        String[] lines = new String[users.length];
+        for (int i = 0; i < users.length; i++) {
+            lines[i] = users[i].toFileLine();
+        }
+        writeLines(new File(dataDir, "users.txt"),
+                "# ROLE|ID|FULL_NAME|EMAIL|PASSWORD_HASH|FACULTY|INTERESTS|APP_STATUS|ACTIVE|CREATED_AT|ORG_NAME|CERT_CODE|VERIFIED_AT",
+                lines);
+    }
+
+    public void loadUsers(UserManager userManager) throws DataPersistenceException {
+        File file = new File(dataDir, "users.txt");
+        if (!file.exists()) return;
+        String[] lines = readDataLines(file);
+        for (int i = 0; i < lines.length; i++) {
+            String[] f = TextCodec.splitFields(lines[i]);
+            if (f.length < 13) continue;
+            String role = f[0];
+            String id = f[1];
+            String name = f[2];
+            String email = f[3];
+            String pwHash = f[4];
+            String faculty = f[5];
+            String interests = f[6];
+            String appStatus = f[7];
+            boolean active = Boolean.parseBoolean(f[8]);
+            String createdAt = f[9];
+            String orgName = f[10];
+            String certCode = f[11];
+            String verifiedAt = f[12];
+
+            User user;
+            if (AdminUser.ROLE.equals(role)) {
+                user = new AdminUser(id, name, email, pwHash, faculty, interests, active, createdAt);
+            } else if (VerifiedOrganiserUser.ROLE.equals(role)) {
+                user = new VerifiedOrganiserUser(id, name, email, pwHash, faculty, interests,
+                        active, createdAt, orgName, certCode, verifiedAt);
+            } else {
+                user = new StudentUser(id, name, email, pwHash, faculty, interests, appStatus, active, createdAt);
+            }
+            userManager.addLoadedUser(user);
+        }
+    }
+
+    // --- EVENTS ---
+
+    public void saveEvents(Event[] events) throws DataPersistenceException {
+        String[] lines = new String[events.length];
+        for (int i = 0; i < events.length; i++) {
+            lines[i] = events[i].toFileLine();
+        }
+        writeLines(new File(dataDir, "events.txt"),
+                "# ID|TITLE|DESC|CATEGORY|INTENT|TIER|DATE|START|END|VENUE|AUDIENCE|DEADLINE|REG_INFO|CAPACITY|REG_COUNT|VIEWS|HOST_ID|HOST_NAME|HOST_VERIFIED|HOST_ORG|PRIORITY|STATUS|CREATED|UPDATED",
+                lines);
+    }
+
+    public void loadEvents(EventManager eventManager) throws DataPersistenceException {
+        File file = new File(dataDir, "events.txt");
+        if (!file.exists()) return;
+        String[] lines = readDataLines(file);
+        for (int i = 0; i < lines.length; i++) {
+            String[] f = TextCodec.splitFields(lines[i]);
+            if (f.length < 24) continue;
+            Event event = new Event(
+                    f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8], f[9], f[10], f[11], f[12],
+                    parseIntSafe(f[13], 10),
+                    parseIntSafe(f[14], 0),
+                    parseIntSafe(f[15], 0),
+                    f[16], f[17], Boolean.parseBoolean(f[18]), f[19],
+                    parseIntSafe(f[20], 0),
+                    f[21], f[22], f[23]
+            );
+            eventManager.addLoadedEvent(event);
+        }
+    }
+
+    // --- REGISTRATIONS ---
+
+    public void saveRegistrations(Registration[] regs) throws DataPersistenceException {
+        String[] lines = new String[regs.length];
+        for (int i = 0; i < regs.length; i++) {
+            lines[i] = regs[i].toFileLine();
+        }
+        writeLines(new File(dataDir, "registrations.txt"),
+                "# ID|EVENT_ID|USER_ID|ATTENDEE_NAME|ATTENDEE_FACULTY|STATUS|NOTE|REGISTERED_AT|UPDATED_AT",
+                lines);
+    }
+
+    public void loadRegistrations(RegistrationManager regManager) throws DataPersistenceException {
+        File file = new File(dataDir, "registrations.txt");
+        if (!file.exists()) return;
+        String[] lines = readDataLines(file);
+        for (int i = 0; i < lines.length; i++) {
+            String[] f = TextCodec.splitFields(lines[i]);
+            if (f.length < 9) continue;
+            Registration reg = new Registration(f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8]);
+            regManager.addLoadedRegistration(reg);
+        }
+    }
+
+    // --- FAVOURITES ---
+
+    public void saveFavourites(Favourite[] favs) throws DataPersistenceException {
+        String[] lines = new String[favs.length];
+        for (int i = 0; i < favs.length; i++) {
+            lines[i] = favs[i].toFileLine();
+        }
+        writeLines(new File(dataDir, "favourites.txt"), "# ID|USER_ID|EVENT_ID|SAVED_AT", lines);
+    }
+
+    public void loadFavourites(FavouriteManager favManager) throws DataPersistenceException {
+        File file = new File(dataDir, "favourites.txt");
+        if (!file.exists()) return;
+        String[] lines = readDataLines(file);
+        for (int i = 0; i < lines.length; i++) {
+            String[] f = TextCodec.splitFields(lines[i]);
+            if (f.length < 4) continue;
+            favManager.addLoadedFavourite(new Favourite(f[0], f[1], f[2], f[3]));
+        }
+    }
+
+    // --- ORGANISER APPLICATIONS ---
+
+    public void saveApplications(OrganiserApplication[] apps) throws DataPersistenceException {
+        String[] lines = new String[apps.length];
+        for (int i = 0; i < apps.length; i++) {
+            lines[i] = apps[i].toFileLine();
+        }
+        writeLines(new File(dataDir, "organiser_applications.txt"),
+                "# ID|USER_ID|APPLICANT|ORG_NAME|ROLE|REF|TRACK_RECORD|PROOF_LINK|STATEMENT|STATUS|AI_ASSESSMENT|ADMIN_NOTES|SUBMITTED_AT|REVIEWED_AT|REVIEWED_BY",
+                lines);
+    }
+
+    public void loadApplications(OrganiserApplicationManager appManager) throws DataPersistenceException {
+        File file = new File(dataDir, "organiser_applications.txt");
+        if (!file.exists()) return;
+        String[] lines = readDataLines(file);
+        for (int i = 0; i < lines.length; i++) {
+            String[] f = TextCodec.splitFields(lines[i]);
+            if (f.length < 15) continue;
+            OrganiserApplication app = new OrganiserApplication(
+                    f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8],
+                    f[9], f[10], f[11], f[12], f[13], f[14]
+            );
+            appManager.addLoadedApplication(app);
+        }
+    }
+
+    // --- INTERACTIONS ---
+
+    public void saveInteractions(UserInteraction[] interactions) throws DataPersistenceException {
+        String[] lines = new String[interactions.length];
+        for (int i = 0; i < interactions.length; i++) {
+            lines[i] = interactions[i].toFileLine();
+        }
+        writeLines(new File(dataDir, "interactions.txt"),
+                "# ID|USER_ID|TYPE|EVENT_ID|CATEGORY|DETAIL|TIMESTAMP",
+                lines);
+    }
+
+    public void loadInteractions(InteractionManager interactionManager) throws DataPersistenceException {
+        File file = new File(dataDir, "interactions.txt");
+        if (!file.exists()) return;
+        String[] lines = readDataLines(file);
+        for (int i = 0; i < lines.length; i++) {
+            String[] f = TextCodec.splitFields(lines[i]);
+            if (f.length < 7) continue;
+            interactionManager.addLoadedInteraction(
+                    new UserInteraction(f[0], f[1], f[2], f[3], f[4], f[5], f[6])
+            );
+        }
+    }
+
+    // --- AI LOG (append-only audit trail) ---
+
+    public void appendAiLog(AILogEntry entry) throws DataPersistenceException {
+        ensureDirectories();
+        File file = new File(dataDir, "ai_log.txt");
+        boolean writeHeader = !file.exists() || file.length() == 0;
+        try (BufferedWriter writer = new BufferedWriter(
+                new OutputStreamWriter(new FileOutputStream(file, true), StandardCharsets.UTF_8))) {
+            if (writeHeader) {
+                writer.write("# TIMESTAMP|USER_ID|FEATURE|STATUS|PROMPT_SUMMARY|RESPONSE");
+                writer.newLine();
+            }
+            writer.write(entry.toFileLine());
+            writer.newLine();
+        } catch (IOException e) {
+            throw new DataPersistenceException("Failed to append to ai_log.txt", e);
+        }
+    }
+
+    /**
+     * Reads all logged AI entries from ai_log.txt using a plain AILogEntry[] array.
+     */
+    public AILogEntry[] loadAiLogs() throws DataPersistenceException {
+        File file = new File(dataDir, "ai_log.txt");
+        if (!file.exists()) return new AILogEntry[0];
+        String[] lines = readDataLines(file);
+        AILogEntry[] temp = new AILogEntry[lines.length];
+        int count = 0;
+        for (int i = 0; i < lines.length; i++) {
+            String[] f = TextCodec.splitFields(lines[i]);
+            if (f.length < 6) continue;
+            temp[count++] = new AILogEntry(f[0], f[1], f[2], f[3], f[4], f[5]);
+        }
+        AILogEntry[] exact = new AILogEntry[count];
+        for (int i = 0; i < count; i++) {
+            exact[i] = temp[i];
+        }
+        return exact;
+    }
+
+    // --- REPORT EXPORT (Required: save generated reports to file) ---
+
+    public File saveReportToFile(String baseFileName, String reportText) throws DataPersistenceException {
+        ensureDirectories();
+        String safeName = sanitizeFilename(baseFileName);
+        if (!safeName.endsWith(".txt")) {
+            safeName = safeName + ".txt";
+        }
+        File outFile = new File(reportsDir, safeName);
+        try (BufferedWriter writer = new BufferedWriter(
+                new OutputStreamWriter(new FileOutputStream(outFile, false), StandardCharsets.UTF_8))) {
+            writer.write(reportText);
+            writer.newLine();
+        } catch (IOException e) {
+            throw new DataPersistenceException("Failed to write report file " + outFile.getName(), e);
+        }
+        return outFile;
+    }
+
+    // --- LOW-LEVEL ARRAY-BASED FILE HELPERS ---
+
+    private void writeLines(File file, String headerComment, String[] lines) throws DataPersistenceException {
+        ensureDirectories();
+        try (BufferedWriter writer = new BufferedWriter(
+                new OutputStreamWriter(new FileOutputStream(file, false), StandardCharsets.UTF_8))) {
+            writer.write(headerComment);
+            writer.newLine();
+            for (int i = 0; i < lines.length; i++) {
+                writer.write(lines[i]);
+                writer.newLine();
+            }
+        } catch (IOException e) {
+            throw new DataPersistenceException("Failed to write file: " + file.getName(), e);
+        }
+    }
+
+    private String[] readDataLines(File file) throws DataPersistenceException {
+        String[] lines = new String[64];
+        int count = 0;
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (line.trim().isEmpty() || line.startsWith("#")) {
+                    continue;
+                }
+                if (count == lines.length) {
+                    String[] bigger = new String[lines.length * 2];
+                    for (int i = 0; i < count; i++) {
+                        bigger[i] = lines[i];
+                    }
+                    lines = bigger;
+                }
+                lines[count++] = line;
+            }
+        } catch (IOException e) {
+            throw new DataPersistenceException("Failed to read file: " + file.getName(), e);
+        }
+        String[] exact = new String[count];
+        for (int i = 0; i < count; i++) {
+            exact[i] = lines[i];
+        }
+        return exact;
+    }
+
+    private int parseIntSafe(String raw, int fallback) {
+        try {
+            return Integer.parseInt(raw.trim());
+        } catch (Exception e) {
+            return fallback;
+        }
+    }
+
+    private String sanitizeFilename(String name) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < name.length(); i++) {
+            char c = name.charAt(i);
+            if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+                    || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.') {
+                sb.append(c);
+            } else {
+                sb.append('_');
+            }
+        }
+        return sb.length() == 0 ? "report.txt" : sb.toString();
+    }
+}
