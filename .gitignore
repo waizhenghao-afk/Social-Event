@@ -1,0 +1,19 @@
+# Secrets - NEVER commit real API keys
+config.txt
+backend/config.txt
+
+# Compiled Java output
+out/
+bin/
+build/
+*.class
+*.jar
+
+# Runtime generated reports & local IDE files
+backend/reports/
+.idea/
+.vscode/
+*.iml
+nbproject/private/
+.DS_Store
+Thumbs.db
