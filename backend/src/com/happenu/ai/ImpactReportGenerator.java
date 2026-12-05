@@ -2,6 +2,8 @@ package com.happenu.ai;
 
 import com.happenu.exception.AIServiceException;
 import com.happenu.exception.DataPersistenceException;
+import com.happenu.manager.RegistrationManager;
+import com.happenu.manager.WaitlistManager;
 import com.happenu.model.AILogEntry;
 import com.happenu.model.Event;
 import com.happenu.model.User;
@@ -13,18 +15,23 @@ import java.time.format.DateTimeFormatter;
 /**
  * AI Feature 5: Community & SDG Impact Report Generator.
  * Computes real participation metrics (Verified Official vs Open Community posts,
- * seat fill rates, category distribution) and generates an executive SDG 11/4/10
- * impact digest via AIHelper.ask(prompt) — ALWAYS saved to a .txt file in reports/
- * (satisfying the FOP requirement to save generated reports to file).
+ * seat fill rates, actual Check-In turnout %, waitlist demand, safety shield stats)
+ * and generates an executive SDG 11/4/10 digest via AIHelper.ask(prompt),
+ * always saved to a .txt file in backend/reports/.
  */
 public class ImpactReportGenerator {
     private static final DateTimeFormatter ISO_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss");
     private static final DateTimeFormatter FILE_FMT = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss");
 
     private final FileManager fileManager;
+    private final RegistrationManager registrationManager;
+    private final WaitlistManager waitlistManager;
 
-    public ImpactReportGenerator(FileManager fileManager) {
+    public ImpactReportGenerator(FileManager fileManager, RegistrationManager registrationManager,
+                                 WaitlistManager waitlistManager) {
         this.fileManager = fileManager;
+        this.registrationManager = registrationManager;
+        this.waitlistManager = waitlistManager;
     }
 
     public AIResult generateReport(User actor, Event[] scopedEvents, String scopeLabel, boolean strictMode)
@@ -34,9 +41,9 @@ public class ImpactReportGenerator {
 
         String prompt = "You are writing a concise Community & Social Impact digest for HappenU (Universiti Malaya).\n"
                 + "Based ONLY on the verified platform metrics below, write 3 short sections:\n"
-                + "1. Campus Engagement Highlights\n"
+                + "1. Campus Engagement & Real Attendance Highlights\n"
                 + "2. Alignment with UN SDGs (SDG 11 Sustainable Communities, SDG 4 Quality Education, SDG 10 Reduced Inequalities)\n"
-                + "3. Two Actionable Suggestions to grow student participation.\n"
+                + "3. Two Actionable Suggestions to improve turnout and community trust.\n"
                 + "Do not invent numbers not present in the data.\n\n"
                 + metricsBlock;
 
@@ -87,24 +94,25 @@ public class ImpactReportGenerator {
     }
 
     private String buildMetricsSummary(Event[] events, String scopeLabel) {
-        int published = 0;
-        int officialCount = 0;
-        int communityCount = 0;
-        int totalCapacity = 0;
-        int totalRegistered = 0;
-        int totalViews = 0;
+        int published = 0, underReview = 0, officialCount = 0, communityCount = 0;
+        int totalCapacity = 0, totalRegistered = 0, totalCheckedIn = 0, totalWaitlisted = 0, totalViews = 0;
+        int highRiskCount = 0;
 
         String[] categories = { "Academic", "Technology", "Sports", "Career", "Cultural", "Community", "Volunteering", "Other" };
         int[] catCounts = new int[categories.length];
 
         for (int i = 0; i < events.length; i++) {
             Event e = events[i];
+            if (Event.STATUS_UNDER_REVIEW.equals(e.getStatus())) underReview++;
+            if (Event.SAFETY_HIGH_RISK.equals(e.getSafetyStatus())) highRiskCount++;
             if (!Event.STATUS_PUBLISHED.equals(e.getStatus())) continue;
             published++;
             if (Event.TIER_OFFICIAL.equals(e.getEventTier())) officialCount++;
             else communityCount++;
             totalCapacity += e.getCapacity();
             totalRegistered += e.getRegisteredCount();
+            totalCheckedIn += registrationManager.countCheckedInForEvent(e.getId());
+            totalWaitlisted += waitlistManager.countForEvent(e.getId());
             totalViews += e.getViewCount();
             for (int c = 0; c < categories.length; c++) {
                 if (categories[c].equalsIgnoreCase(e.getCategory())) {
@@ -115,16 +123,20 @@ public class ImpactReportGenerator {
         }
 
         double fillRate = totalCapacity == 0 ? 0.0 : (totalRegistered * 100.0) / totalCapacity;
+        double turnoutRate = totalRegistered == 0 ? 0.0 : (totalCheckedIn * 100.0) / totalRegistered;
 
         StringBuilder sb = new StringBuilder();
         sb.append("Scope: ").append(scopeLabel).append('\n');
         sb.append("Published Events: ").append(published)
           .append(" (Official Verified: ").append(officialCount)
-          .append(", Open Community: ").append(communityCount).append(")\n");
-        sb.append("Total Registrations: ").append(totalRegistered)
-          .append(" / ").append(totalCapacity)
-          .append(String.format(" seats (%.1f%% fill rate)\n", fillRate));
+          .append(", Open Community: ").append(communityCount)
+          .append(", Under Review: ").append(underReview).append(")\n");
+        sb.append("Registrations & Turnout: ").append(totalRegistered).append(" / ").append(totalCapacity)
+          .append(String.format(" seats (%.1f%% fill rate) | Verified Check-Ins: %d (%.1f%% turnout)\n",
+                  fillRate, totalCheckedIn, turnoutRate));
+        sb.append("Active FIFO Waitlist Demand: ").append(totalWaitlisted).append(" student(s) waiting\n");
         sb.append("Total Discovery Views: ").append(totalViews).append('\n');
+        sb.append("Community Safety Shield: ").append(highRiskCount).append(" HIGH_RISK post(s) flagged\n");
         sb.append("Category Breakdown: ");
         boolean first = true;
         for (int c = 0; c < categories.length; c++) {
@@ -140,12 +152,13 @@ public class ImpactReportGenerator {
     }
 
     private String buildOfflineNarrative(Event[] events) {
-        return "1. Engagement Highlights: HappenU unifies both Verified Official university events and open student-led "
-             + "community postings (recruitment, peer help, sharing, and study circles) across " + events.length + " listed activities.\n"
+        return "1. Engagement & Turnout Highlights: HappenU unifies Verified Official university events and open student-led "
+             + "community postings (recruitment, peer help, sharing, and study circles) across " + events.length
+             + " listed activities, with pass-code check-ins verifying real campus attendance.\n"
              + "2. UN SDG Alignment:\n"
-             + "   - SDG 11 (Sustainable Cities & Communities): Connects students across UM faculties and residential colleges in one central hub.\n"
+             + "   - SDG 11 (Sustainable Cities & Communities): Connects students across UM faculties and residential colleges.\n"
              + "   - SDG 4 (Quality Education): Expands access to peer study circles, tech workshops, and career clinics.\n"
-             + "   - SDG 10 (Reduced Inequalities): Removes information silos across scattered WhatsApp/Telegram groups.\n"
-             + "3. Next Steps: Encourage more student clubs to apply for Verified Organiser certification and prompt hosts to include clear registration deadlines.";
+             + "   - SDG 10 (Reduced Inequalities): Replaces fragmented WhatsApp groups with a safe, searchable hub.\n"
+             + "3. Next Steps: Encourage more student clubs to earn Verified Organiser certification and enable venue check-in pass codes for every session.";
     }
 }

@@ -3,20 +3,26 @@ package com.happenu.storage;
 import com.happenu.exception.DataPersistenceException;
 import com.happenu.manager.EventManager;
 import com.happenu.manager.FavouriteManager;
+import com.happenu.manager.FlagManager;
 import com.happenu.manager.InteractionManager;
+import com.happenu.manager.NotificationManager;
 import com.happenu.manager.OrganiserApplicationManager;
 import com.happenu.manager.RegistrationManager;
 import com.happenu.manager.UserManager;
+import com.happenu.manager.WaitlistManager;
 import com.happenu.model.AILogEntry;
 import com.happenu.model.AdminUser;
 import com.happenu.model.Event;
+import com.happenu.model.EventFlag;
 import com.happenu.model.Favourite;
+import com.happenu.model.Notification;
 import com.happenu.model.OrganiserApplication;
 import com.happenu.model.Registration;
 import com.happenu.model.StudentUser;
 import com.happenu.model.User;
 import com.happenu.model.UserInteraction;
 import com.happenu.model.VerifiedOrganiserUser;
+import com.happenu.model.WaitlistEntry;
 import com.happenu.util.TextCodec;
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
@@ -27,11 +33,13 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 
 /**
- * Handles all text-file persistence (.txt) for HappenU:
- * users.txt, events.txt, registrations.txt, favourites.txt,
- * organiser_applications.txt, interactions.txt, ai_log.txt, and exported reports.
+ * Handles crash-safe atomic text-file persistence (.txt) for all HappenU entities:
+ * users.txt, events.txt, registrations.txt, favourites.txt, organiser_applications.txt,
+ * interactions.txt, waitlist.txt, notifications.txt, flags.txt, ai_log.txt, and exported reports.
  */
 public class FileManager {
     private final File dataDir;
@@ -43,13 +51,8 @@ public class FileManager {
         ensureDirectories();
     }
 
-    public File getDataDir() {
-        return dataDir;
-    }
-
-    public File getReportsDir() {
-        return reportsDir;
-    }
+    public File getDataDir() { return dataDir; }
+    public File getReportsDir() { return reportsDir; }
 
     public boolean hasExistingData() {
         File usersFile = new File(dataDir, "users.txt");
@@ -57,22 +60,16 @@ public class FileManager {
     }
 
     private void ensureDirectories() {
-        if (!dataDir.exists()) {
-            dataDir.mkdirs();
-        }
-        if (!reportsDir.exists()) {
-            reportsDir.mkdirs();
-        }
+        if (!dataDir.exists()) dataDir.mkdirs();
+        if (!reportsDir.exists()) reportsDir.mkdirs();
     }
 
     // --- USERS ---
 
     public void saveUsers(User[] users) throws DataPersistenceException {
         String[] lines = new String[users.length];
-        for (int i = 0; i < users.length; i++) {
-            lines[i] = users[i].toFileLine();
-        }
-        writeLines(new File(dataDir, "users.txt"),
+        for (int i = 0; i < users.length; i++) lines[i] = users[i].toFileLine();
+        writeLinesAtomic(new File(dataDir, "users.txt"),
                 "# ROLE|ID|FULL_NAME|EMAIL|PASSWORD_HASH|FACULTY|INTERESTS|APP_STATUS|ACTIVE|CREATED_AT|ORG_NAME|CERT_CODE|VERIFIED_AT",
                 lines);
     }
@@ -84,28 +81,14 @@ public class FileManager {
         for (int i = 0; i < lines.length; i++) {
             String[] f = TextCodec.splitFields(lines[i]);
             if (f.length < 13) continue;
-            String role = f[0];
-            String id = f[1];
-            String name = f[2];
-            String email = f[3];
-            String pwHash = f[4];
-            String faculty = f[5];
-            String interests = f[6];
-            String appStatus = f[7];
-            boolean active = Boolean.parseBoolean(f[8]);
-            String createdAt = f[9];
-            String orgName = f[10];
-            String certCode = f[11];
-            String verifiedAt = f[12];
-
             User user;
-            if (AdminUser.ROLE.equals(role)) {
-                user = new AdminUser(id, name, email, pwHash, faculty, interests, active, createdAt);
-            } else if (VerifiedOrganiserUser.ROLE.equals(role)) {
-                user = new VerifiedOrganiserUser(id, name, email, pwHash, faculty, interests,
-                        active, createdAt, orgName, certCode, verifiedAt);
+            if (AdminUser.ROLE.equals(f[0])) {
+                user = new AdminUser(f[1], f[2], f[3], f[4], f[5], f[6], Boolean.parseBoolean(f[8]), f[9]);
+            } else if (VerifiedOrganiserUser.ROLE.equals(f[0])) {
+                user = new VerifiedOrganiserUser(f[1], f[2], f[3], f[4], f[5], f[6],
+                        Boolean.parseBoolean(f[8]), f[9], f[10], f[11], f[12]);
             } else {
-                user = new StudentUser(id, name, email, pwHash, faculty, interests, appStatus, active, createdAt);
+                user = new StudentUser(f[1], f[2], f[3], f[4], f[5], f[6], f[7], Boolean.parseBoolean(f[8]), f[9]);
             }
             userManager.addLoadedUser(user);
         }
@@ -115,11 +98,9 @@ public class FileManager {
 
     public void saveEvents(Event[] events) throws DataPersistenceException {
         String[] lines = new String[events.length];
-        for (int i = 0; i < events.length; i++) {
-            lines[i] = events[i].toFileLine();
-        }
-        writeLines(new File(dataDir, "events.txt"),
-                "# ID|TITLE|DESC|CATEGORY|INTENT|TIER|DATE|START|END|VENUE|AUDIENCE|DEADLINE|REG_INFO|CAPACITY|REG_COUNT|VIEWS|HOST_ID|HOST_NAME|HOST_VERIFIED|HOST_ORG|PRIORITY|STATUS|CREATED|UPDATED",
+        for (int i = 0; i < events.length; i++) lines[i] = events[i].toFileLine();
+        writeLinesAtomic(new File(dataDir, "events.txt"),
+                "# ID|TITLE|DESC|CATEGORY|INTENT|TIER|DATE|START|END|VENUE|AUDIENCE|DEADLINE|REG_INFO|CAPACITY|REG_COUNT|VIEWS|HOST_ID|HOST_NAME|HOST_VERIFIED|HOST_ORG|PRIORITY|STATUS|CREATED|UPDATED|SAFETY_STATUS|SAFETY_NOTES|FLAG_COUNT",
                 lines);
     }
 
@@ -130,14 +111,14 @@ public class FileManager {
         for (int i = 0; i < lines.length; i++) {
             String[] f = TextCodec.splitFields(lines[i]);
             if (f.length < 24) continue;
+            String safetyStatus = f.length >= 27 ? f[24] : Event.SAFETY_SAFE;
+            String safetyNotes = f.length >= 27 ? f[25] : "";
+            int flagCount = f.length >= 27 ? parseIntSafe(f[26], 0) : 0;
             Event event = new Event(
                     f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8], f[9], f[10], f[11], f[12],
-                    parseIntSafe(f[13], 10),
-                    parseIntSafe(f[14], 0),
-                    parseIntSafe(f[15], 0),
+                    parseIntSafe(f[13], 10), parseIntSafe(f[14], 0), parseIntSafe(f[15], 0),
                     f[16], f[17], Boolean.parseBoolean(f[18]), f[19],
-                    parseIntSafe(f[20], 0),
-                    f[21], f[22], f[23]
+                    parseIntSafe(f[20], 0), f[21], safetyStatus, safetyNotes, flagCount, f[22], f[23]
             );
             eventManager.addLoadedEvent(event);
         }
@@ -147,11 +128,9 @@ public class FileManager {
 
     public void saveRegistrations(Registration[] regs) throws DataPersistenceException {
         String[] lines = new String[regs.length];
-        for (int i = 0; i < regs.length; i++) {
-            lines[i] = regs[i].toFileLine();
-        }
-        writeLines(new File(dataDir, "registrations.txt"),
-                "# ID|EVENT_ID|USER_ID|ATTENDEE_NAME|ATTENDEE_FACULTY|STATUS|NOTE|REGISTERED_AT|UPDATED_AT",
+        for (int i = 0; i < regs.length; i++) lines[i] = regs[i].toFileLine();
+        writeLinesAtomic(new File(dataDir, "registrations.txt"),
+                "# ID|EVENT_ID|USER_ID|ATTENDEE_NAME|ATTENDEE_FACULTY|STATUS|NOTE|CHECKIN_CODE|CHECKED_IN|CHECKED_IN_AT|REGISTERED_AT|UPDATED_AT",
                 lines);
     }
 
@@ -161,9 +140,17 @@ public class FileManager {
         String[] lines = readDataLines(file);
         for (int i = 0; i < lines.length; i++) {
             String[] f = TextCodec.splitFields(lines[i]);
-            if (f.length < 9) continue;
-            Registration reg = new Registration(f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8]);
-            regManager.addLoadedRegistration(reg);
+            if (f.length >= 12) {
+                regManager.addLoadedRegistration(new Registration(
+                        f[0], f[1], f[2], f[3], f[4], f[5], f[6],
+                        f[7], Boolean.parseBoolean(f[8]), f[9], f[10], f[11]
+                ));
+            } else if (f.length >= 9) {
+                regManager.addLoadedRegistration(new Registration(
+                        f[0], f[1], f[2], f[3], f[4], f[5], f[6],
+                        "HU-LEGACY", false, "", f[7], f[8]
+                ));
+            }
         }
     }
 
@@ -171,10 +158,8 @@ public class FileManager {
 
     public void saveFavourites(Favourite[] favs) throws DataPersistenceException {
         String[] lines = new String[favs.length];
-        for (int i = 0; i < favs.length; i++) {
-            lines[i] = favs[i].toFileLine();
-        }
-        writeLines(new File(dataDir, "favourites.txt"), "# ID|USER_ID|EVENT_ID|SAVED_AT", lines);
+        for (int i = 0; i < favs.length; i++) lines[i] = favs[i].toFileLine();
+        writeLinesAtomic(new File(dataDir, "favourites.txt"), "# ID|USER_ID|EVENT_ID|SAVED_AT", lines);
     }
 
     public void loadFavourites(FavouriteManager favManager) throws DataPersistenceException {
@@ -192,10 +177,8 @@ public class FileManager {
 
     public void saveApplications(OrganiserApplication[] apps) throws DataPersistenceException {
         String[] lines = new String[apps.length];
-        for (int i = 0; i < apps.length; i++) {
-            lines[i] = apps[i].toFileLine();
-        }
-        writeLines(new File(dataDir, "organiser_applications.txt"),
+        for (int i = 0; i < apps.length; i++) lines[i] = apps[i].toFileLine();
+        writeLinesAtomic(new File(dataDir, "organiser_applications.txt"),
                 "# ID|USER_ID|APPLICANT|ORG_NAME|ROLE|REF|TRACK_RECORD|PROOF_LINK|STATEMENT|STATUS|AI_ASSESSMENT|ADMIN_NOTES|SUBMITTED_AT|REVIEWED_AT|REVIEWED_BY",
                 lines);
     }
@@ -207,11 +190,10 @@ public class FileManager {
         for (int i = 0; i < lines.length; i++) {
             String[] f = TextCodec.splitFields(lines[i]);
             if (f.length < 15) continue;
-            OrganiserApplication app = new OrganiserApplication(
+            appManager.addLoadedApplication(new OrganiserApplication(
                     f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8],
                     f[9], f[10], f[11], f[12], f[13], f[14]
-            );
-            appManager.addLoadedApplication(app);
+            ));
         }
     }
 
@@ -219,10 +201,8 @@ public class FileManager {
 
     public void saveInteractions(UserInteraction[] interactions) throws DataPersistenceException {
         String[] lines = new String[interactions.length];
-        for (int i = 0; i < interactions.length; i++) {
-            lines[i] = interactions[i].toFileLine();
-        }
-        writeLines(new File(dataDir, "interactions.txt"),
+        for (int i = 0; i < interactions.length; i++) lines[i] = interactions[i].toFileLine();
+        writeLinesAtomic(new File(dataDir, "interactions.txt"),
                 "# ID|USER_ID|TYPE|EVENT_ID|CATEGORY|DETAIL|TIMESTAMP",
                 lines);
     }
@@ -235,14 +215,77 @@ public class FileManager {
             String[] f = TextCodec.splitFields(lines[i]);
             if (f.length < 7) continue;
             interactionManager.addLoadedInteraction(
-                    new UserInteraction(f[0], f[1], f[2], f[3], f[4], f[5], f[6])
-            );
+                    new UserInteraction(f[0], f[1], f[2], f[3], f[4], f[5], f[6]));
+        }
+    }
+
+    // --- WAITLIST ---
+
+    public void saveWaitlist(WaitlistEntry[] entries) throws DataPersistenceException {
+        String[] lines = new String[entries.length];
+        for (int i = 0; i < entries.length; i++) lines[i] = entries[i].toFileLine();
+        writeLinesAtomic(new File(dataDir, "waitlist.txt"),
+                "# ID|EVENT_ID|USER_ID|USER_NAME|USER_FACULTY|NOTE|JOINED_AT",
+                lines);
+    }
+
+    public void loadWaitlist(WaitlistManager waitlistManager) throws DataPersistenceException {
+        File file = new File(dataDir, "waitlist.txt");
+        if (!file.exists()) return;
+        String[] lines = readDataLines(file);
+        for (int i = 0; i < lines.length; i++) {
+            String[] f = TextCodec.splitFields(lines[i]);
+            if (f.length < 7) continue;
+            waitlistManager.addLoadedEntry(new WaitlistEntry(f[0], f[1], f[2], f[3], f[4], f[5], f[6]));
+        }
+    }
+
+    // --- NOTIFICATIONS ---
+
+    public void saveNotifications(Notification[] list) throws DataPersistenceException {
+        String[] lines = new String[list.length];
+        for (int i = 0; i < list.length; i++) lines[i] = list[i].toFileLine();
+        writeLinesAtomic(new File(dataDir, "notifications.txt"),
+                "# ID|USER_ID|TYPE|TITLE|MESSAGE|READ|CREATED_AT",
+                lines);
+    }
+
+    public void loadNotifications(NotificationManager notificationManager) throws DataPersistenceException {
+        File file = new File(dataDir, "notifications.txt");
+        if (!file.exists()) return;
+        String[] lines = readDataLines(file);
+        for (int i = 0; i < lines.length; i++) {
+            String[] f = TextCodec.splitFields(lines[i]);
+            if (f.length < 7) continue;
+            notificationManager.addLoadedNotification(
+                    new Notification(f[0], f[1], f[2], f[3], f[4], Boolean.parseBoolean(f[5]), f[6]));
+        }
+    }
+
+    // --- FLAGS ---
+
+    public void saveFlags(EventFlag[] flags) throws DataPersistenceException {
+        String[] lines = new String[flags.length];
+        for (int i = 0; i < flags.length; i++) lines[i] = flags[i].toFileLine();
+        writeLinesAtomic(new File(dataDir, "flags.txt"),
+                "# ID|EVENT_ID|REPORTER_USER_ID|REASON|CREATED_AT",
+                lines);
+    }
+
+    public void loadFlags(FlagManager flagManager) throws DataPersistenceException {
+        File file = new File(dataDir, "flags.txt");
+        if (!file.exists()) return;
+        String[] lines = readDataLines(file);
+        for (int i = 0; i < lines.length; i++) {
+            String[] f = TextCodec.splitFields(lines[i]);
+            if (f.length < 5) continue;
+            flagManager.addLoadedFlag(new EventFlag(f[0], f[1], f[2], f[3], f[4]));
         }
     }
 
     // --- AI LOG (append-only audit trail) ---
 
-    public void appendAiLog(AILogEntry entry) throws DataPersistenceException {
+    public synchronized void appendAiLog(AILogEntry entry) throws DataPersistenceException {
         ensureDirectories();
         File file = new File(dataDir, "ai_log.txt");
         boolean writeHeader = !file.exists() || file.length() == 0;
@@ -259,10 +302,7 @@ public class FileManager {
         }
     }
 
-    /**
-     * Reads all logged AI entries from ai_log.txt using a plain AILogEntry[] array.
-     */
-    public AILogEntry[] loadAiLogs() throws DataPersistenceException {
+    public synchronized AILogEntry[] loadAiLogs() throws DataPersistenceException {
         File file = new File(dataDir, "ai_log.txt");
         if (!file.exists()) return new AILogEntry[0];
         String[] lines = readDataLines(file);
@@ -274,37 +314,36 @@ public class FileManager {
             temp[count++] = new AILogEntry(f[0], f[1], f[2], f[3], f[4], f[5]);
         }
         AILogEntry[] exact = new AILogEntry[count];
-        for (int i = 0; i < count; i++) {
-            exact[i] = temp[i];
-        }
+        for (int i = 0; i < count; i++) exact[i] = temp[i];
         return exact;
     }
 
-    // --- REPORT EXPORT (Required: save generated reports to file) ---
+    // --- REPORT EXPORT ---
 
     public File saveReportToFile(String baseFileName, String reportText) throws DataPersistenceException {
         ensureDirectories();
         String safeName = sanitizeFilename(baseFileName);
-        if (!safeName.endsWith(".txt")) {
-            safeName = safeName + ".txt";
-        }
+        if (!safeName.endsWith(".txt")) safeName = safeName + ".txt";
         File outFile = new File(reportsDir, safeName);
+        File tmpFile = new File(reportsDir, safeName + ".tmp");
         try (BufferedWriter writer = new BufferedWriter(
-                new OutputStreamWriter(new FileOutputStream(outFile, false), StandardCharsets.UTF_8))) {
+                new OutputStreamWriter(new FileOutputStream(tmpFile, false), StandardCharsets.UTF_8))) {
             writer.write(reportText);
             writer.newLine();
         } catch (IOException e) {
             throw new DataPersistenceException("Failed to write report file " + outFile.getName(), e);
         }
+        replaceAtomically(tmpFile, outFile);
         return outFile;
     }
 
-    // --- LOW-LEVEL ARRAY-BASED FILE HELPERS ---
+    // --- CRASH-SAFE ATOMIC FILE HELPERS ---
 
-    private void writeLines(File file, String headerComment, String[] lines) throws DataPersistenceException {
+    private void writeLinesAtomic(File file, String headerComment, String[] lines) throws DataPersistenceException {
         ensureDirectories();
+        File tmpFile = new File(file.getParentFile(), file.getName() + ".tmp");
         try (BufferedWriter writer = new BufferedWriter(
-                new OutputStreamWriter(new FileOutputStream(file, false), StandardCharsets.UTF_8))) {
+                new OutputStreamWriter(new FileOutputStream(tmpFile, false), StandardCharsets.UTF_8))) {
             writer.write(headerComment);
             writer.newLine();
             for (int i = 0; i < lines.length; i++) {
@@ -312,7 +351,16 @@ public class FileManager {
                 writer.newLine();
             }
         } catch (IOException e) {
-            throw new DataPersistenceException("Failed to write file: " + file.getName(), e);
+            throw new DataPersistenceException("Failed to write temp file for " + file.getName(), e);
+        }
+        replaceAtomically(tmpFile, file);
+    }
+
+    private void replaceAtomically(File tmpFile, File targetFile) throws DataPersistenceException {
+        try {
+            Files.move(tmpFile.toPath(), targetFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException e) {
+            throw new DataPersistenceException("Failed to finalize write for " + targetFile.getName(), e);
         }
     }
 
@@ -323,14 +371,10 @@ public class FileManager {
                 new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8))) {
             String line;
             while ((line = reader.readLine()) != null) {
-                if (line.trim().isEmpty() || line.startsWith("#")) {
-                    continue;
-                }
+                if (line.trim().isEmpty() || line.startsWith("#")) continue;
                 if (count == lines.length) {
                     String[] bigger = new String[lines.length * 2];
-                    for (int i = 0; i < count; i++) {
-                        bigger[i] = lines[i];
-                    }
+                    for (int i = 0; i < count; i++) bigger[i] = lines[i];
                     lines = bigger;
                 }
                 lines[count++] = line;
@@ -339,9 +383,7 @@ public class FileManager {
             throw new DataPersistenceException("Failed to read file: " + file.getName(), e);
         }
         String[] exact = new String[count];
-        for (int i = 0; i < count; i++) {
-            exact[i] = lines[i];
-        }
+        for (int i = 0; i < count; i++) exact[i] = lines[i];
         return exact;
     }
 

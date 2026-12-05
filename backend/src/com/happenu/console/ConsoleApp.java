@@ -1,10 +1,13 @@
 package com.happenu.console;
 
 import com.happenu.ai.AIResult;
+import com.happenu.ai.AnnouncementParser;
+import com.happenu.ai.EventSafetyGuard;
 import com.happenu.exception.HappenUException;
 import com.happenu.manager.HappenUApp;
 import com.happenu.model.Event;
 import com.happenu.model.Favourite;
+import com.happenu.model.Notification;
 import com.happenu.model.OrganiserApplication;
 import com.happenu.model.Registration;
 import com.happenu.model.Session;
@@ -14,8 +17,7 @@ import java.util.Scanner;
 
 /**
  * Interactive text-based Scanner menu sharing the exact same HappenUApp core
- * as HttpApiServer. Ensures full compliance with both the WIX1002 Scanner-menu
- * check and the GUI frontend architecture.
+ * as HttpApiServer (including AI WhatsApp Parser, Scam Shield, FIFO Waitlist, and Check-In).
  */
 public class ConsoleApp {
     private final HappenUApp app;
@@ -42,7 +44,7 @@ public class ConsoleApp {
                 showUserMenu();
             }
         }
-        System.out.println("Goodbye! All data has been saved to .txt files.");
+        System.out.println("Goodbye! All data has been saved atomically to .txt files.");
     }
 
     private boolean showGuestMenu() {
@@ -57,22 +59,12 @@ public class ConsoleApp {
 
         try {
             switch (choice) {
-                case "1":
-                    handleLogin();
-                    break;
-                case "2":
-                    handleRegister();
-                    break;
-                case "3":
-                    handleDiscover(null);
-                    break;
-                case "4":
-                    printDemoAccounts();
-                    break;
-                case "5":
-                    return false;
-                default:
-                    System.out.println("Invalid option. Please enter 1-5.");
+                case "1": handleLogin(); break;
+                case "2": handleRegister(); break;
+                case "3": handleDiscover(null); break;
+                case "4": printDemoAccounts(); break;
+                case "5": return false;
+                default: System.out.println("Invalid option. Please enter 1-5.");
             }
         } catch (HappenUException e) {
             System.out.println("[ERROR - " + e.getErrorCode() + "] " + e.getMessage());
@@ -81,17 +73,18 @@ public class ConsoleApp {
     }
 
     private void showUserMenu() {
+        int unread = app.getNotificationManager().countUnread(currentUser.getId());
         System.out.println("\n==========================================================");
         System.out.println("Logged in as: " + currentUser.getFullName() + " [" + currentUser.getBadgeLabel() + "]");
-        System.out.println("Capabilities: " + currentUser.getDashboardSummary());
+        System.out.println("Unread Notifications: " + unread);
         System.out.println("----------------------------------------------------------");
         System.out.println("1. Discover / Search UM Events (Verified Boosted)");
-        System.out.println("2. View Event Details + AI Event Summariser");
-        System.out.println("3. Register / Cancel Event Registration");
+        System.out.println("2. View Event Details + AI Summary + AI Scam Shield");
+        System.out.println("3. Register / Cancel / Join FIFO Waitlist");
         System.out.println("4. AI Personalised Event Recommendations");
-        System.out.println("5. My Registrations & Favourites");
-        System.out.println("6. Publish New Event (with AI Category Classifier)");
-        System.out.println("7. My Hosted Events & Attendee Roster");
+        System.out.println("5. My Registrations (Pass Codes), Favourites & Notifications");
+        System.out.println("6. Publish Event (Manual OR AI WhatsApp/Manglish Magic Parser)");
+        System.out.println("7. My Hosted Events, Attendee Roster & Pass-Code Check-In");
         System.out.println("8. Apply for Verified Organiser Certification (Optional)");
         if (currentUser.canExportImpactReports()) {
             System.out.println("9. Export AI Community & SDG Impact Report (.txt)");
@@ -106,8 +99,8 @@ public class ConsoleApp {
         try {
             switch (choice) {
                 case "1": handleDiscover(currentUser); break;
-                case "2": handleViewAndSummarise(); break;
-                case "3": handleRegisterOrCancel(); break;
+                case "2": handleViewAndAiTools(); break;
+                case "3": handleRegisterWaitlistOrCancel(); break;
                 case "4": handleRecommendations(); break;
                 case "5": handleMyLists(); break;
                 case "6": handlePublishEvent(); break;
@@ -188,31 +181,35 @@ public class ConsoleApp {
         for (int i = 0; i < list.length; i++) {
             Event e = list[i];
             String badge = e.isHostVerified() ? "[VERIFIED OFFICIAL - " + e.getHostOrganisation() + "]" : "[COMMUNITY POST]";
-            System.out.println("  " + e.getId() + " | " + badge + " " + e.getTitle());
+            System.out.println("  " + e.getId() + " | " + badge + " [" + e.getSafetyStatus() + "] " + e.getTitle());
             System.out.println("      " + e.getCategory() + " (" + e.getCommunityIntent() + ") | "
                     + e.getEventDate() + " " + e.getStartTime() + "-" + e.getEndTime()
                     + " @ " + e.getVenue() + " | Seats: " + e.getRemainingSeats() + "/" + e.getCapacity());
         }
     }
 
-    private void handleViewAndSummarise() throws HappenUException {
+    private void handleViewAndAiTools() throws HappenUException {
         System.out.print("Enter Event ID (e.g. E0001): ");
         String eventId = scanner.nextLine().trim();
         Event e = app.viewEvent(currentUser, eventId);
         System.out.println("\n--- " + e.getTitle() + " (" + e.getId() + ") ---");
         System.out.println("Tier/Host : " + e.getEventTier() + " | " + e.getHostDisplayName()
                 + (e.isHostVerified() ? " [VERIFIED: " + e.getHostOrganisation() + "]" : " [Community]"));
+        System.out.println("Safety    : " + e.getSafetyStatus() + " — " + e.getSafetyNotes());
         System.out.println("When/Where: " + e.getEventDate() + " " + e.getStartTime() + "-" + e.getEndTime() + " @ " + e.getVenue());
-        System.out.println("Seats     : " + e.getRemainingSeats() + "/" + e.getCapacity() + " (Deadline: " + e.getRegistrationDeadline() + ")");
+        System.out.println("Seats     : " + e.getRemainingSeats() + "/" + e.getCapacity() + " (Waitlist: "
+                + app.getWaitlistManager().countForEvent(eventId) + ")");
         System.out.println("Details   : " + e.getDescription());
 
-        System.out.print("\nGenerate AI Summary for this event? (y/n): ");
+        System.out.print("\nGenerate AI Summary? (y/n): ");
         if (scanner.nextLine().trim().equalsIgnoreCase("y")) {
             AIResult res = app.summariseEvent(eventId, currentUser, false);
             System.out.println("\n[AI SUMMARY]\n" + res.getContent());
-            if (!res.getNotice().isEmpty()) {
-                System.out.println("Note: " + res.getNotice());
-            }
+        }
+        System.out.print("Run AI Scam & Safety Shield? (y/n): ");
+        if (scanner.nextLine().trim().equalsIgnoreCase("y")) {
+            EventSafetyGuard.SafetyScanResult scan = app.scanEventSafety(eventId, currentUser, false);
+            System.out.println("\n[AI SAFETY SHIELD] " + scan.riskLevel + " — " + scan.explanation);
         }
         System.out.print("Save to favourites? (y/n): ");
         if (scanner.nextLine().trim().equalsIgnoreCase("y")) {
@@ -221,8 +218,8 @@ public class ConsoleApp {
         }
     }
 
-    private void handleRegisterOrCancel() throws HappenUException {
-        System.out.print("1=Register, 2=Cancel Registration: ");
+    private void handleRegisterWaitlistOrCancel() throws HappenUException {
+        System.out.print("1=Register, 2=Cancel Registration, 3=Join FIFO Waitlist: ");
         String action = scanner.nextLine().trim();
         System.out.print("Event ID: ");
         String eventId = scanner.nextLine().trim();
@@ -230,10 +227,18 @@ public class ConsoleApp {
             System.out.print("Optional note for host: ");
             String note = scanner.nextLine();
             Registration reg = app.registerForEvent(currentUser, eventId, note);
-            System.out.println("Registered successfully! Registration ID: " + reg.getId());
+            System.out.println("Registered! Pass Code: " + reg.getCheckInCode());
         } else if ("2".equals(action)) {
-            app.cancelRegistration(currentUser, eventId);
-            System.out.println("Registration cancelled and seat released.");
+            HappenUApp.CancelResult res = app.cancelRegistration(currentUser, eventId);
+            System.out.println("Registration cancelled.");
+            if (res.promotedFromWaitlist != null) {
+                System.out.println("Auto-promoted next waitlisted student: "
+                        + res.promotedFromWaitlist.getAttendeeName() + "!");
+            }
+        } else if ("3".equals(action)) {
+            app.joinWaitlist(currentUser, eventId, "");
+            int pos = app.getWaitlistManager().getPosition(currentUser.getId(), eventId);
+            System.out.println("Joined FIFO waitlist at position #" + pos + ".");
         }
     }
 
@@ -242,9 +247,6 @@ public class ConsoleApp {
         String extra = scanner.nextLine();
         AIResult res = app.recommendEvents(currentUser, extra, false);
         System.out.println("\n[AI PERSONALISED RECOMMENDATIONS]\n" + res.getContent());
-        if (!res.getNotice().isEmpty()) {
-            System.out.println("Note: " + res.getNotice());
-        }
     }
 
     private void handleMyLists() {
@@ -252,8 +254,9 @@ public class ConsoleApp {
         System.out.println("\nMy Active Registrations (" + regs.length + "):");
         for (int i = 0; i < regs.length; i++) {
             Event ev = app.getEventManager().findById(regs[i].getEventId());
-            System.out.println("  - " + regs[i].getId() + " -> " + regs[i].getEventId()
-                    + (ev != null ? " (" + ev.getTitle() + " on " + ev.getEventDate() + ")" : ""));
+            System.out.println("  - " + regs[i].getEventId() + " | Pass: " + regs[i].getCheckInCode()
+                    + (regs[i].isCheckedIn() ? " [CHECKED IN]" : "")
+                    + (ev != null ? " | " + ev.getTitle() : ""));
         }
         Favourite[] favs = app.getFavouriteManager().getFavouritesByUser(currentUser.getId());
         System.out.println("My Favourites (" + favs.length + "):");
@@ -261,30 +264,45 @@ public class ConsoleApp {
             Event ev = app.getEventManager().findById(favs[i].getEventId());
             System.out.println("  - " + favs[i].getEventId() + (ev != null ? ": " + ev.getTitle() : ""));
         }
+        Notification[] notes = app.getNotificationManager().getByUser(currentUser.getId());
+        System.out.println("Notifications (" + notes.length + "):");
+        for (int i = 0; i < notes.length && i < 5; i++) {
+            System.out.println("  - [" + (notes[i].isRead() ? "READ" : "NEW") + "] "
+                    + notes[i].getTitle() + ": " + notes[i].getMessage());
+        }
     }
 
     private void handlePublishEvent() throws HappenUException {
+        System.out.print("Paste raw WhatsApp/Telegram announcement for AI Magic Parse? (y/n): ");
+        if (scanner.nextLine().trim().equalsIgnoreCase("y")) {
+            System.out.print("Paste announcement (single line): ");
+            String raw = scanner.nextLine();
+            AnnouncementParser.ParsedAnnouncementResult res = app.parseRawAnnouncement(currentUser, raw, false);
+            AnnouncementParser.ParsedFields p = res.parsedEvent;
+            System.out.println("\n[AI MAGIC PARSED EVENT]");
+            System.out.println("Title: " + p.title + " | Category: " + p.category + " | Intent: " + p.communityIntent);
+            System.out.println("When : " + p.eventDate + " " + p.startTime + "-" + p.endTime + " @ " + p.venue + " | Cap: " + p.capacity);
+            System.out.print("Publish these extracted details now? (y/n): ");
+            if (scanner.nextLine().trim().equalsIgnoreCase("y")) {
+                String tier = currentUser.canPublishOfficialEvents() ? Event.TIER_OFFICIAL : Event.TIER_COMMUNITY;
+                int cap = Math.min(p.capacity, currentUser.getMaxEventCapacity());
+                Event created = app.createEvent(currentUser, p.title, p.description, p.category,
+                        p.communityIntent, tier, p.eventDate, p.startTime, p.endTime, p.venue,
+                        p.targetAudience, p.registrationDeadline, p.registrationInfo, cap);
+                System.out.println("Published! Event ID: " + created.getId());
+                return;
+            }
+        }
+
         System.out.print("Event Title: ");
         String title = scanner.nextLine();
         System.out.print("Description: ");
         String desc = scanner.nextLine();
-
-        System.out.print("Ask AI to suggest Category & Community Intent? (y/n): ");
-        if (scanner.nextLine().trim().equalsIgnoreCase("y")) {
-            AIResult suggestion = app.classifyEventDraft(currentUser, title, desc, false);
-            System.out.println("\n[AI SUGGESTION]\n" + suggestion.getContent() + "\n");
-        }
-
         System.out.print("Category (Academic/Technology/Sports/Career/Cultural/Community/Volunteering/Other): ");
         String category = scanner.nextLine();
         System.out.print("Community Intent (GENERAL/RECRUITMENT/SEEKING_HELP/SHARING/STUDY_GROUP/VOLUNTEERING/SOCIAL/WORKSHOP/COMPETITION): ");
         String intent = scanner.nextLine();
-        String tier = Event.TIER_COMMUNITY;
-        if (currentUser.canPublishOfficialEvents()) {
-            System.out.print("Tier (OFFICIAL / COMMUNITY) [OFFICIAL]: ");
-            String t = scanner.nextLine().trim();
-            tier = t.isEmpty() ? Event.TIER_OFFICIAL : t;
-        }
+        String tier = currentUser.canPublishOfficialEvents() ? Event.TIER_OFFICIAL : Event.TIER_COMMUNITY;
         System.out.print("Event Date (YYYY-MM-DD): ");
         String date = scanner.nextLine();
         System.out.print("Start Time (HH:MM): ");
@@ -308,42 +326,46 @@ public class ConsoleApp {
         System.out.println("\nYour Hosted Events (" + hosted.length + "):");
         for (int i = 0; i < hosted.length; i++) {
             Event e = hosted[i];
+            int checked = app.getRegistrationManager().countCheckedInForEvent(e.getId());
             System.out.println("  - " + e.getId() + " [" + e.getEventTier() + "] " + e.getTitle()
-                    + " (" + e.getRegisteredCount() + "/" + e.getCapacity() + " registered)");
+                    + " (" + e.getRegisteredCount() + "/" + e.getCapacity() + " registered, " + checked + " checked in)");
         }
         if (hosted.length > 0) {
-            System.out.print("Enter Event ID to inspect roster (or blank to return): ");
+            System.out.print("Enter Event ID to inspect roster / check-in (or blank): ");
             String eid = scanner.nextLine().trim();
             if (!eid.isEmpty()) {
                 Event ev = app.getEventManager().requireById(eid);
                 Registration[] roster = app.getRegistrationManager().getRegistrationsForEvent(currentUser, ev);
-                System.out.println("Attendee Roster (" + roster.length + "):");
                 for (int i = 0; i < roster.length; i++) {
-                    System.out.println("  * " + roster[i].getAttendeeName() + " (" + roster[i].getAttendeeFaculty()
-                            + ") - " + roster[i].getStatus());
+                    System.out.println("  * " + roster[i].getAttendeeName() + " | Code: " + roster[i].getCheckInCode()
+                            + " | CheckedIn: " + roster[i].isCheckedIn());
+                }
+                System.out.print("Enter Pass Code to check in an attendee (or blank): ");
+                String code = scanner.nextLine().trim();
+                if (!code.isEmpty()) {
+                    Registration checked = app.checkInAttendee(currentUser, eid, code);
+                    System.out.println("Checked in: " + checked.getAttendeeName() + " at " + checked.getCheckedInAt());
                 }
             }
         }
     }
 
     private void handleApplyVerification() throws HappenUException {
-        System.out.println("Note: You can already publish COMMUNITY events without verification.");
-        System.out.println("Verified Organiser certification adds a certified badge, Discover feed priority boost, and OFFICIAL tier.");
         System.out.print("Club / Society / Organisation Name: ");
         String org = scanner.nextLine();
-        System.out.print("Your Role (e.g. President, Event Director): ");
+        System.out.print("Your Role: ");
         String role = scanner.nextLine();
         System.out.print("Club / HEPA Reference Code: ");
         String ref = scanner.nextLine();
         System.out.print("Past Event Track Record: ");
         String track = scanner.nextLine();
-        System.out.print("Proof Link (Instagram / Website / Letter URL): ");
+        System.out.print("Proof Link: ");
         String proof = scanner.nextLine();
         System.out.print("Verification Statement: ");
         String stmt = scanner.nextLine();
 
         OrganiserApplication created = app.applyForVerification(currentUser, org, role, ref, track, proof, stmt);
-        System.out.println("Application submitted! ID: " + created.getId() + " (Status: PENDING admin review)");
+        System.out.println("Application submitted! ID: " + created.getId() + " (Status: PENDING)");
     }
 
     private void handleAdminReview() throws HappenUException {
@@ -352,17 +374,16 @@ public class ConsoleApp {
             System.out.println("No pending organiser applications.");
             return;
         }
-        System.out.println("\nPending Verified Organiser Applications (" + pending.length + "):");
         for (int i = 0; i < pending.length; i++) {
             OrganiserApplication a = pending[i];
             System.out.println("  " + a.getId() + " | " + a.getApplicantName() + " -> "
-                    + a.getOrganisationName() + " (" + a.getRoleInOrganisation() + ") Ref: " + a.getVerificationCodeRef());
+                    + a.getOrganisationName() + " (" + a.getRoleInOrganisation() + ")");
         }
-        System.out.print("Enter Application ID to review (or blank to cancel): ");
+        System.out.print("Enter Application ID to review (or blank): ");
         String appId = scanner.nextLine().trim();
         if (appId.isEmpty()) return;
 
-        System.out.print("Run AI Verification Assessment first? (y/n): ");
+        System.out.print("Run AI Verification Brief? (y/n): ");
         if (scanner.nextLine().trim().equalsIgnoreCase("y")) {
             AIResult ai = app.assessOrganiserApplication(currentUser, appId, false);
             System.out.println("\n[AI VERIFICATION BRIEF]\n" + ai.getContent() + "\n");

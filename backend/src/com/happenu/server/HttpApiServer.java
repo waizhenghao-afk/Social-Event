@@ -2,6 +2,8 @@ package com.happenu.server;
 
 import com.happenu.ai.AIHelper;
 import com.happenu.ai.AIResult;
+import com.happenu.ai.AnnouncementParser;
+import com.happenu.ai.EventSafetyGuard;
 import com.happenu.exception.EntityNotFoundException;
 import com.happenu.exception.HappenUException;
 import com.happenu.exception.InvalidInputException;
@@ -9,12 +11,15 @@ import com.happenu.exception.UnauthorizedActionException;
 import com.happenu.manager.HappenUApp;
 import com.happenu.model.AILogEntry;
 import com.happenu.model.Event;
+import com.happenu.model.EventFlag;
 import com.happenu.model.Favourite;
+import com.happenu.model.Notification;
 import com.happenu.model.OrganiserApplication;
 import com.happenu.model.Registration;
 import com.happenu.model.Session;
 import com.happenu.model.StudentUser;
 import com.happenu.model.User;
+import com.happenu.model.WaitlistEntry;
 import com.happenu.util.JsonUtil;
 import com.happenu.util.KeyValuePair;
 import com.happenu.util.ValidationUtil;
@@ -22,22 +27,32 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
- * Zero-dependency pure-Java HTTP REST API server built on JDK's com.sun.net.httpserver.
- * Connects any web GUI frontend (HTML/CSS/JS or React) directly to HappenUApp
- * using consistent JSON envelopes, Bearer token authentication, and CORS headers.
+ * Production-hardened, zero-dependency pure-Java HTTP REST API server built on
+ * JDK's com.sun.net.httpserver.
+ * - Bounded thread pool (8 threads) so slow AI calls never freeze normal browsing
+ * - Full CORS preflight + security headers + 64 KB request body cap
+ * - Pagination on GET /api/events
+ * - Serves live browser playground at GET / and frontend SDK at GET /happenu-api.js
  */
 public class HttpApiServer {
+    private static final int MAX_BODY_BYTES = 65536; // 64 KB request size guard
+
     private final HappenUApp app;
     private final int port;
     private HttpServer server;
+    private ExecutorService executor;
 
     public HttpApiServer(HappenUApp app, int port) {
         this.app = app;
@@ -47,7 +62,9 @@ public class HttpApiServer {
     public void start() throws IOException {
         server = HttpServer.create(new InetSocketAddress(port), 0);
         server.createContext("/api", new ApiRouter());
-        server.setExecutor(null); // default single-threaded executor (safe for array state)
+        server.createContext("/", new StaticPlaygroundHandler());
+        executor = Executors.newFixedThreadPool(8);
+        server.setExecutor(executor);
         server.start();
     }
 
@@ -55,16 +72,44 @@ public class HttpApiServer {
         if (server != null) {
             server.stop(0);
         }
+        if (executor != null) {
+            executor.shutdownNow();
+        }
     }
 
     public int getPort() {
         return server != null ? server.getAddress().getPort() : port;
     }
 
+    private class StaticPlaygroundHandler implements HttpHandler {
+        @Override
+        public void handle(HttpExchange ex) throws IOException {
+            addSecurityHeaders(ex);
+            String path = ex.getRequestURI().getPath();
+            if ("/".equals(path) || "/playground.html".equals(path)) {
+                File html = resolveExistingFile("backend/playground.html", "playground.html");
+                if (html != null) {
+                    serveStaticFile(ex, html, "text/html; charset=UTF-8");
+                    return;
+                }
+                sendOk(ex, 200, "{\"service\":\"HappenU Java Backend\",\"apiBase\":\"/api\",\"health\":\"/api/health\"}");
+                return;
+            }
+            if ("/happenu-api.js".equals(path)) {
+                File js = resolveExistingFile("frontend/happenu-api.js", "../frontend/happenu-api.js");
+                if (js != null) {
+                    serveStaticFile(ex, js, "application/javascript; charset=UTF-8");
+                    return;
+                }
+            }
+            sendError(ex, 404, "NOT_FOUND", "Resource not found: " + path);
+        }
+    }
+
     private class ApiRouter implements HttpHandler {
         @Override
         public void handle(HttpExchange exchange) throws IOException {
-            addCorsHeaders(exchange);
+            addCorsAndSecurityHeaders(exchange);
             String method = exchange.getRequestMethod().toUpperCase();
             if ("OPTIONS".equals(method)) {
                 exchange.sendResponseHeaders(204, -1);
@@ -72,8 +117,7 @@ public class HttpApiServer {
                 return;
             }
 
-            String rawPath = exchange.getRequestURI().getPath();
-            String path = normalizePath(rawPath);
+            String path = normalizePath(exchange.getRequestURI().getPath());
             KeyValuePair[] query = parseQuery(exchange.getRequestURI().getRawQuery());
             String token = extractBearerToken(exchange);
 
@@ -101,7 +145,8 @@ public class HttpApiServer {
             String data = "{\"categories\":" + JsonUtil.toJsonStringArray(ValidationUtil.VALID_CATEGORIES)
                     + ",\"communityIntents\":" + JsonUtil.toJsonStringArray(ValidationUtil.VALID_INTENTS)
                     + ",\"eventTiers\":[\"COMMUNITY\",\"OFFICIAL\"]"
-                    + ",\"roles\":[\"STUDENT\",\"VERIFIED_ORGANISER\",\"ADMIN\"]}";
+                    + ",\"roles\":[\"STUDENT\",\"VERIFIED_ORGANISER\",\"ADMIN\"]"
+                    + ",\"safetyLevels\":[\"SAFE\",\"CAUTION\",\"HIGH_RISK\"]}";
             sendOk(ex, 200, data);
             return;
         }
@@ -136,7 +181,7 @@ public class HttpApiServer {
             return;
         }
 
-        // --- Current User Profile & Personal Lists ---
+        // --- Current User Profile, Lists, Notifications, Waitlist & Public Reputation ---
         if ("GET".equals(method) && "/api/users/me".equals(path)) {
             User me = app.requireAuthenticatedUser(token);
             sendOk(ex, 200, me.toJson());
@@ -173,12 +218,43 @@ public class HttpApiServer {
             sendOk(ex, 200, enrichedFavouritesJson(favs));
             return;
         }
+        if ("GET".equals(method) && "/api/users/me/waitlist".equals(path)) {
+            User me = app.requireAuthenticatedUser(token);
+            WaitlistEntry[] mine = app.getWaitlistManager().getByUser(me.getId());
+            sendOk(ex, 200, enrichedWaitlistJson(mine));
+            return;
+        }
+        if ("GET".equals(method) && "/api/users/me/notifications".equals(path)) {
+            User me = app.requireAuthenticatedUser(token);
+            Notification[] notes = app.getNotificationManager().getByUser(me.getId());
+            int unread = app.getNotificationManager().countUnread(me.getId());
+            sendOk(ex, 200, "{\"unreadCount\":" + unread + ",\"notifications\":" + notificationsToJsonArray(notes) + "}");
+            return;
+        }
+        if (path.startsWith("/api/users/me/notifications/") && "POST".equals(method)) {
+            User me = app.requireAuthenticatedUser(token);
+            String rem = path.substring("/api/users/me/notifications/".length());
+            String[] parts = splitPath(rem);
+            if (parts.length == 2 && "read".equals(parts[1])) {
+                Notification updated = app.markNotificationRead(me, parts[0]);
+                sendOk(ex, 200, updated.toJson());
+                return;
+            }
+        }
+        if (path.startsWith("/api/users/") && path.endsWith("/reputation") && "GET".equals(method)) {
+            String rem = path.substring("/api/users/".length());
+            String[] parts = splitPath(rem);
+            if (parts.length == 2 && "reputation".equals(parts[1])) {
+                sendOk(ex, 200, app.computeHostReputationJson(parts[0]));
+                return;
+            }
+        }
 
-        // --- Events Collection ---
+        // --- Events Collection (Paginated!) ---
         if ("GET".equals(method) && "/api/events".equals(path)) {
             User optional = app.findOptionalUser(token);
             boolean verifiedOnly = "true".equalsIgnoreCase(JsonUtil.getField(query, "verifiedOnly"));
-            Event[] list = app.discoverEvents(
+            Event[] allMatched = app.discoverEvents(
                     optional,
                     JsonUtil.getField(query, "q"),
                     JsonUtil.getField(query, "category"),
@@ -189,7 +265,22 @@ public class HttpApiServer {
                     JsonUtil.getField(query, "dateTo"),
                     JsonUtil.getField(query, "sortBy")
             );
-            sendOk(ex, 200, "{\"count\":" + list.length + ",\"events\":" + eventsToJsonArray(list) + "}");
+            int page = parseIntOrDefault(JsonUtil.getField(query, "page"), 1, 1, 10000);
+            int pageSize = parseIntOrDefault(JsonUtil.getField(query, "pageSize"), 20, 1, 100);
+            int totalItems = allMatched.length;
+            int totalPages = totalItems == 0 ? 1 : (totalItems + pageSize - 1) / pageSize;
+            int start = (page - 1) * pageSize;
+            int end = Math.min(totalItems, start + pageSize);
+            int sliceLen = start >= totalItems ? 0 : (end - start);
+            Event[] slice = new Event[sliceLen];
+            for (int i = 0; i < sliceLen; i++) {
+                slice[i] = allMatched[start + i];
+            }
+            String data = "{\"count\":" + slice.length
+                    + ",\"pagination\":{\"page\":" + page + ",\"pageSize\":" + pageSize
+                    + ",\"totalItems\":" + totalItems + ",\"totalPages\":" + totalPages + "}"
+                    + ",\"events\":" + eventsToJsonArray(slice) + "}";
+            sendOk(ex, 200, data);
             return;
         }
         if ("POST".equals(method) && "/api/events".equals(path)) {
@@ -226,13 +317,19 @@ public class HttpApiServer {
                 if ("GET".equals(method)) {
                     User optional = app.findOptionalUser(token);
                     Event event = app.viewEvent(optional, eventId);
-                    boolean isRegistered = optional != null
-                            && app.getRegistrationManager().findActiveRegistration(optional.getId(), eventId) != null;
+                    Registration activeReg = optional == null ? null
+                            : app.getRegistrationManager().findActiveRegistration(optional.getId(), eventId);
                     boolean isFavourited = optional != null
                             && app.getFavouriteManager().isFavourited(optional.getId(), eventId);
+                    int waitlistPos = optional == null ? 0
+                            : app.getWaitlistManager().getPosition(optional.getId(), eventId);
+                    int waitlistCount = app.getWaitlistManager().countForEvent(eventId);
                     String data = "{\"event\":" + event.toJson()
-                            + ",\"isRegistered\":" + isRegistered
-                            + ",\"isFavourited\":" + isFavourited + "}";
+                            + ",\"isRegistered\":" + (activeReg != null)
+                            + ",\"myCheckInCode\":" + JsonUtil.quote(activeReg == null ? "" : activeReg.getCheckInCode())
+                            + ",\"isFavourited\":" + isFavourited
+                            + ",\"waitlistCount\":" + waitlistCount
+                            + ",\"myWaitlistPosition\":" + waitlistPos + "}";
                     sendOk(ex, 200, data);
                     return;
                 }
@@ -280,15 +377,61 @@ public class HttpApiServer {
                 }
                 if ("register".equals(action) && "DELETE".equals(method)) {
                     User student = app.requireAuthenticatedUser(token);
-                    Registration cancelled = app.cancelRegistration(student, eventId);
-                    sendOk(ex, 200, cancelled.toJson());
+                    HappenUApp.CancelResult res = app.cancelRegistration(student, eventId);
+                    String data = "{\"cancelled\":" + res.cancelled.toJson()
+                            + ",\"promotedFromWaitlist\":"
+                            + (res.promotedFromWaitlist == null ? "null" : res.promotedFromWaitlist.toJson()) + "}";
+                    sendOk(ex, 200, data);
                     return;
                 }
                 if ("registrations".equals(action) && "GET".equals(method)) {
                     User actor = app.requireAuthenticatedUser(token);
                     Event event = app.getEventManager().requireById(eventId);
                     Registration[] roster = app.getRegistrationManager().getRegistrationsForEvent(actor, event);
-                    sendOk(ex, 200, "{\"count\":" + roster.length + ",\"registrations\":" + registrationsToJsonArray(roster) + "}");
+                    int checkedIn = app.getRegistrationManager().countCheckedInForEvent(eventId);
+                    sendOk(ex, 200, "{\"count\":" + roster.length + ",\"checkedInCount\":" + checkedIn
+                            + ",\"registrations\":" + registrationsToJsonArray(roster) + "}");
+                    return;
+                }
+                if ("check-in".equals(action) && "POST".equals(method)) {
+                    User actor = app.requireAuthenticatedUser(token);
+                    KeyValuePair[] body = readJsonBody(ex);
+                    Registration checked = app.checkInAttendee(actor, eventId, JsonUtil.getField(body, "checkInCode"));
+                    sendOk(ex, 200, checked.toJson());
+                    return;
+                }
+                if ("waitlist".equals(action) && "POST".equals(method)) {
+                    User student = app.requireAuthenticatedUser(token);
+                    KeyValuePair[] body = readJsonBody(ex);
+                    WaitlistEntry entry = app.joinWaitlist(student, eventId, JsonUtil.getField(body, "note"));
+                    int pos = app.getWaitlistManager().getPosition(student.getId(), eventId);
+                    sendOk(ex, 201, entry.toJson(pos));
+                    return;
+                }
+                if ("waitlist".equals(action) && "DELETE".equals(method)) {
+                    User student = app.requireAuthenticatedUser(token);
+                    app.leaveWaitlist(student, eventId);
+                    sendOk(ex, 200, "{\"removed\":true,\"eventId\":" + JsonUtil.quote(eventId) + "}");
+                    return;
+                }
+                if ("waitlist".equals(action) && "GET".equals(method)) {
+                    User optional = app.findOptionalUser(token);
+                    int count = app.getWaitlistManager().countForEvent(eventId);
+                    int pos = optional == null ? 0 : app.getWaitlistManager().getPosition(optional.getId(), eventId);
+                    sendOk(ex, 200, "{\"eventId\":" + JsonUtil.quote(eventId)
+                            + ",\"waitlistCount\":" + count + ",\"myPosition\":" + pos + "}");
+                    return;
+                }
+                if ("calendar.ics".equals(action) && "GET".equals(method)) {
+                    String ics = app.generateEventIcs(eventId);
+                    ex.getResponseHeaders().set("Content-Type", "text/calendar; charset=UTF-8");
+                    ex.getResponseHeaders().set("Content-Disposition",
+                            "attachment; filename=\"happenu-" + eventId + ".ics\"");
+                    byte[] bytes = ics.getBytes(StandardCharsets.UTF_8);
+                    ex.sendResponseHeaders(200, bytes.length);
+                    try (OutputStream os = ex.getResponseBody()) {
+                        os.write(bytes);
+                    }
                     return;
                 }
                 if ("favourite".equals(action) && "POST".equals(method)) {
@@ -303,10 +446,28 @@ public class HttpApiServer {
                     sendOk(ex, 200, "{\"removed\":true,\"eventId\":" + JsonUtil.quote(eventId) + "}");
                     return;
                 }
+                if ("flag".equals(action) && "POST".equals(method)) {
+                    User reporter = app.requireAuthenticatedUser(token);
+                    KeyValuePair[] body = readJsonBody(ex);
+                    boolean quarantined = app.flagEvent(reporter, eventId, JsonUtil.getField(body, "reason"));
+                    Event ev = app.getEventManager().requireById(eventId);
+                    sendOk(ex, 201, "{\"eventId\":" + JsonUtil.quote(eventId)
+                            + ",\"flagCount\":" + ev.getFlagCount()
+                            + ",\"autoQuarantined\":" + quarantined
+                            + ",\"eventStatus\":" + JsonUtil.quote(ev.getStatus()) + "}");
+                    return;
+                }
                 if ("ai-summary".equals(action) && "POST".equals(method)) {
                     User optional = app.findOptionalUser(token);
                     boolean strict = "true".equalsIgnoreCase(JsonUtil.getField(query, "strict"));
                     AIResult result = app.summariseEvent(eventId, optional, strict);
+                    sendOk(ex, 200, result.toJson());
+                    return;
+                }
+                if ("ai-safety".equals(action) && "POST".equals(method)) {
+                    User optional = app.findOptionalUser(token);
+                    boolean strict = "true".equalsIgnoreCase(JsonUtil.getField(query, "strict"));
+                    EventSafetyGuard.SafetyScanResult result = app.scanEventSafety(eventId, optional, strict);
                     sendOk(ex, 200, result.toJson());
                     return;
                 }
@@ -333,6 +494,15 @@ public class HttpApiServer {
                     strict
             );
             sendOk(ex, 200, result.toJson());
+            return;
+        }
+        if ("POST".equals(method) && "/api/ai/parse-announcement".equals(path)) {
+            User actor = app.requireAuthenticatedUser(token);
+            KeyValuePair[] body = readJsonBody(ex);
+            boolean strict = "true".equalsIgnoreCase(JsonUtil.getField(query, "strict"));
+            AnnouncementParser.ParsedAnnouncementResult parsed =
+                    app.parseRawAnnouncement(actor, JsonUtil.getField(body, "rawText"), strict);
+            sendOk(ex, 200, parsed.toJson());
             return;
         }
         if ("POST".equals(method) && "/api/ai/impact-report".equals(path)) {
@@ -368,7 +538,7 @@ public class HttpApiServer {
 
         // --- Admin Endpoints ---
         if ("GET".equals(method) && "/api/admin/organiser-applications".equals(path)) {
-            User admin = requireAdmin(token);
+            requireAdmin(token);
             OrganiserApplication[] apps = app.getApplicationManager().getApplications(JsonUtil.getField(query, "status"));
             sendOk(ex, 200, "{\"count\":" + apps.length + ",\"applications\":" + applicationsToJsonArray(apps) + "}");
             return;
@@ -397,6 +567,32 @@ public class HttpApiServer {
                             admin, appId, approve, JsonUtil.getField(body, "adminNotes")
                     );
                     sendOk(ex, 200, reviewed.toJson());
+                    return;
+                }
+            }
+        }
+        if (path.startsWith("/api/admin/events/")) {
+            String remainder = path.substring("/api/admin/events/".length());
+            String[] parts = splitPath(remainder);
+            if (parts.length == 2) {
+                User admin = requireAdmin(token);
+                String eventId = parts[0];
+                String action = parts[1];
+                if ("flags".equals(action) && "GET".equals(method)) {
+                    EventFlag[] flags = app.getFlagManager().getFlagsForEvent(eventId);
+                    sendOk(ex, 200, "{\"count\":" + flags.length + ",\"flags\":" + flagsToJsonArray(flags) + "}");
+                    return;
+                }
+                if ("resolve-flags".equals(action) && "POST".equals(method)) {
+                    KeyValuePair[] body = readJsonBody(ex);
+                    String restoreRaw = JsonUtil.getField(body, "restorePublished");
+                    if (restoreRaw == null) {
+                        throw new InvalidInputException("Field 'restorePublished' (true or false) is required.");
+                    }
+                    Event resolved = app.resolveEventFlags(
+                            admin, eventId, Boolean.parseBoolean(restoreRaw), JsonUtil.getField(body, "adminNote")
+                    );
+                    sendOk(ex, 200, resolved.toJson());
                     return;
                 }
             }
@@ -486,6 +682,26 @@ public class HttpApiServer {
         return sb.toString();
     }
 
+    private String notificationsToJsonArray(Notification[] list) {
+        StringBuilder sb = new StringBuilder("[");
+        for (int i = 0; i < list.length; i++) {
+            if (i > 0) sb.append(',');
+            sb.append(list[i].toJson());
+        }
+        sb.append(']');
+        return sb.toString();
+    }
+
+    private String flagsToJsonArray(EventFlag[] list) {
+        StringBuilder sb = new StringBuilder("[");
+        for (int i = 0; i < list.length; i++) {
+            if (i > 0) sb.append(',');
+            sb.append(list[i].toJson());
+        }
+        sb.append(']');
+        return sb.toString();
+    }
+
     private String enrichedRegistrationsJson(Registration[] regs) {
         StringBuilder sb = new StringBuilder("[");
         for (int i = 0; i < regs.length; i++) {
@@ -505,6 +721,20 @@ public class HttpApiServer {
             if (i > 0) sb.append(',');
             Event ev = app.getEventManager().findById(favs[i].getEventId());
             sb.append("{\"favourite\":").append(favs[i].toJson())
+              .append(",\"event\":").append(ev == null ? "null" : ev.toJson())
+              .append('}');
+        }
+        sb.append(']');
+        return sb.toString();
+    }
+
+    private String enrichedWaitlistJson(WaitlistEntry[] entries) {
+        StringBuilder sb = new StringBuilder("[");
+        for (int i = 0; i < entries.length; i++) {
+            if (i > 0) sb.append(',');
+            int pos = app.getWaitlistManager().getPosition(entries[i].getUserId(), entries[i].getEventId());
+            Event ev = app.getEventManager().findById(entries[i].getEventId());
+            sb.append("{\"waitlist\":").append(entries[i].toJson(pos))
               .append(",\"event\":").append(ev == null ? "null" : ev.toJson())
               .append('}');
         }
@@ -538,9 +768,17 @@ public class HttpApiServer {
         return sb.toString();
     }
 
-    // --- HTTP Utility Helpers (Zero java.util Collections) ---
+    // --- HTTP & Security Helpers ---
 
-    private void addCorsHeaders(HttpExchange ex) {
+    private void addSecurityHeaders(HttpExchange ex) {
+        ex.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
+        ex.getResponseHeaders().set("X-Frame-Options", "DENY");
+        ex.getResponseHeaders().set("Referrer-Policy", "no-referrer");
+        ex.getResponseHeaders().set("Cache-Control", "no-store");
+    }
+
+    private void addCorsAndSecurityHeaders(HttpExchange ex) {
+        addSecurityHeaders(ex);
         ex.getResponseHeaders().set("Access-Control-Allow-Origin", "*");
         ex.getResponseHeaders().set("Access-Control-Allow-Methods", "GET, POST, PATCH, PUT, DELETE, OPTIONS");
         ex.getResponseHeaders().set("Access-Control-Allow-Headers", "Content-Type, Authorization");
@@ -548,14 +786,12 @@ public class HttpApiServer {
     }
 
     private void sendOk(HttpExchange ex, int status, String dataJson) throws IOException {
-        String body = "{\"ok\":true,\"data\":" + dataJson + "}";
-        writeJson(ex, status, body);
+        writeJson(ex, status, "{\"ok\":true,\"data\":" + dataJson + "}");
     }
 
     private void sendError(HttpExchange ex, int status, String code, String message) throws IOException {
-        String body = "{\"ok\":false,\"error\":{\"code\":" + JsonUtil.quote(code)
-                + ",\"message\":" + JsonUtil.quote(message) + "}}";
-        writeJson(ex, status, body);
+        writeJson(ex, status, "{\"ok\":false,\"error\":{\"code\":" + JsonUtil.quote(code)
+                + ",\"message\":" + JsonUtil.quote(message) + "}}");
     }
 
     private void writeJson(HttpExchange ex, int status, String json) throws IOException {
@@ -566,12 +802,34 @@ public class HttpApiServer {
         }
     }
 
-    private KeyValuePair[] readJsonBody(HttpExchange ex) throws IOException {
+    private void serveStaticFile(HttpExchange ex, File file, String contentType) throws IOException {
+        byte[] bytes = Files.readAllBytes(file.toPath());
+        ex.getResponseHeaders().set("Content-Type", contentType);
+        ex.sendResponseHeaders(200, bytes.length);
+        try (OutputStream os = ex.getResponseBody()) {
+            os.write(bytes);
+        }
+    }
+
+    private File resolveExistingFile(String primary, String fallback) {
+        File f1 = new File(primary);
+        if (f1.exists() && f1.isFile()) return f1;
+        File f2 = new File(fallback);
+        if (f2.exists() && f2.isFile()) return f2;
+        return null;
+    }
+
+    private KeyValuePair[] readJsonBody(HttpExchange ex) throws IOException, InvalidInputException {
         InputStream in = ex.getRequestBody();
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         byte[] buf = new byte[4096];
+        int total = 0;
         int read;
         while ((read = in.read(buf)) != -1) {
+            total += read;
+            if (total > MAX_BODY_BYTES) {
+                throw new InvalidInputException("Request body exceeds maximum allowed size (64 KB).");
+            }
             out.write(buf, 0, read);
         }
         String raw = new String(out.toByteArray(), StandardCharsets.UTF_8);
@@ -590,9 +848,7 @@ public class HttpApiServer {
 
     private String normalizePath(String path) {
         if (path == null || path.isEmpty()) return "/";
-        if (path.length() > 1 && path.endsWith("/")) {
-            return path.substring(0, path.length() - 1);
-        }
+        if (path.length() > 1 && path.endsWith("/")) return path.substring(0, path.length() - 1);
         return path;
     }
 
@@ -635,10 +891,20 @@ public class HttpApiServer {
             }
         }
         KeyValuePair[] exact = new KeyValuePair[outCount];
-        for (int i = 0; i < outCount; i++) {
-            exact[i] = temp[i];
-        }
+        for (int i = 0; i < outCount; i++) exact[i] = temp[i];
         return exact;
+    }
+
+    private int parseIntOrDefault(String raw, int def, int min, int max) {
+        if (raw == null || raw.trim().isEmpty()) return def;
+        try {
+            int v = Integer.parseInt(raw.trim());
+            if (v < min) return min;
+            if (v > max) return max;
+            return v;
+        } catch (NumberFormatException e) {
+            return def;
+        }
     }
 
     private String urlDecode(String s) {
