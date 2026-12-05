@@ -9,13 +9,13 @@ import java.io.File;
 /**
  * Main entry point for the HappenU pure-Java backend.
  * Modes:
- *   (default)        Starts the HTTP REST API server on port 8080 (or --port=XXXX)
+ *   (default)        Starts the HTTP REST API + React SPA server on PORT env var (or --port=XXXX, default 8080)
  *   --console        Starts the interactive Scanner text menu
  */
 public class Main {
     public static void main(String[] args) {
         boolean consoleMode = false;
-        int port = 8080;
+        int port = resolveDefaultPort();
 
         for (int i = 0; i < args.length; i++) {
             if ("--console".equalsIgnoreCase(args[i])) {
@@ -24,7 +24,7 @@ public class Main {
                 try {
                     port = Integer.parseInt(args[i].substring("--port=".length()));
                 } catch (NumberFormatException ignored) {
-                    System.out.println("Invalid port argument, using default 8080.");
+                    System.out.println("Invalid port argument, using default " + port + ".");
                 }
             }
         }
@@ -45,18 +45,31 @@ public class Main {
                 HttpApiServer server = new HttpApiServer(app, port);
                 server.start();
                 System.out.println("==========================================================");
-                System.out.println("  HappenU Pure-Java Backend Server RUNNING");
+                System.out.println("  HappenU Pure-Java Full-Stack Server RUNNING");
+                System.out.println("  Web App URL  : http://localhost:" + server.getPort() + "/");
                 System.out.println("  API Base URL : http://localhost:" + server.getPort() + "/api");
                 System.out.println("  Health Check : http://localhost:" + server.getPort() + "/api/health");
+                System.out.println("  API Tester   : http://localhost:" + server.getPort() + "/playground.html");
                 System.out.println("  Data Folder  : " + new File(dataDir).getAbsolutePath());
                 System.out.println("  AI Configured: " + (AIHelper.isConfigured() ? "YES (live)" : "NO (graceful offline fallback)"));
-                System.out.println("  Tip          : Run with --console for the Scanner text menu.");
                 System.out.println("==========================================================");
             }
         } catch (Exception e) {
             System.err.println("Failed to start HappenU backend: " + e.getMessage());
             e.printStackTrace();
         }
+    }
+
+    private static int resolveDefaultPort() {
+        String envPort = System.getenv("PORT");
+        if (envPort != null && !envPort.trim().isEmpty()) {
+            try {
+                return Integer.parseInt(envPort.trim());
+            } catch (NumberFormatException ignored) {
+                // fall back to 8080
+            }
+        }
+        return 8080;
     }
 
     private static String resolveBackendBaseDir() {

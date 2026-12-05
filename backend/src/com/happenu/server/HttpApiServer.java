@@ -81,14 +81,14 @@ public class HttpApiServer {
         public void handle(HttpExchange ex) throws IOException {
             addSecurityHeaders(ex);
             String path = ex.getRequestURI().getPath();
-            if ("/".equals(path) || "/playground.html".equals(path)) {
+            if (path == null || path.isEmpty()) path = "/";
+
+            if ("/playground.html".equals(path)) {
                 File html = resolveExistingFile("backend/playground.html", "playground.html");
                 if (html != null) {
                     serveStaticFile(ex, html, "text/html; charset=UTF-8");
                     return;
                 }
-                sendOk(ex, 200, "{\"service\":\"HappenU Java Backend\",\"apiBase\":\"/api\",\"health\":\"/api/health\"}");
-                return;
             }
             if ("/happenu-api.js".equals(path)) {
                 File js = resolveExistingFile("frontend/happenu-api.js", "../frontend/happenu-api.js");
@@ -96,6 +96,37 @@ public class HttpApiServer {
                     serveStaticFile(ex, js, "application/javascript; charset=UTF-8");
                     return;
                 }
+            }
+
+            // Serve built React SPA from dist/ if present (single-URL deployment & local run!)
+            File distDir = resolveExistingDir("dist", "../dist");
+            if (distDir != null) {
+                String cleanPath = "/".equals(path) ? "/index.html" : path;
+                if (!cleanPath.contains("..")) {
+                    File candidate = new File(distDir, cleanPath.substring(1));
+                    String canonicalDist = distDir.getCanonicalPath();
+                    String canonicalTarget = candidate.getCanonicalPath();
+                    if (canonicalTarget.startsWith(canonicalDist) && candidate.exists() && candidate.isFile()) {
+                        serveStaticFile(ex, candidate, guessContentType(candidate.getName()));
+                        return;
+                    }
+                }
+                // SPA fallback for React Router routes (/discover, /events/E0001, /login, /admin, etc.)
+                File indexHtml = new File(distDir, "index.html");
+                if (indexHtml.exists() && indexHtml.isFile()) {
+                    serveStaticFile(ex, indexHtml, "text/html; charset=UTF-8");
+                    return;
+                }
+            }
+
+            if ("/".equals(path)) {
+                File html = resolveExistingFile("backend/playground.html", "playground.html");
+                if (html != null) {
+                    serveStaticFile(ex, html, "text/html; charset=UTF-8");
+                    return;
+                }
+                sendOk(ex, 200, "{\"service\":\"HappenU Java Backend\",\"apiBase\":\"/api\",\"health\":\"/api/health\"}");
+                return;
             }
             sendError(ex, 404, "NOT_FOUND", "Resource not found: " + path);
         }
@@ -1081,6 +1112,29 @@ public class HttpApiServer {
         File f2 = new File(fallback);
         if (f2.exists() && f2.isFile()) return f2;
         return null;
+    }
+
+    private File resolveExistingDir(String primary, String fallback) {
+        File d1 = new File(primary);
+        if (d1.exists() && d1.isDirectory()) return d1;
+        File d2 = new File(fallback);
+        if (d2.exists() && d2.isDirectory()) return d2;
+        return null;
+    }
+
+    private String guessContentType(String fileName) {
+        String lower = fileName.toLowerCase();
+        if (lower.endsWith(".html")) return "text/html; charset=UTF-8";
+        if (lower.endsWith(".js") || lower.endsWith(".mjs")) return "application/javascript; charset=UTF-8";
+        if (lower.endsWith(".css")) return "text/css; charset=UTF-8";
+        if (lower.endsWith(".svg")) return "image/svg+xml";
+        if (lower.endsWith(".png")) return "image/png";
+        if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+        if (lower.endsWith(".webp")) return "image/webp";
+        if (lower.endsWith(".ico")) return "image/x-icon";
+        if (lower.endsWith(".json")) return "application/json; charset=UTF-8";
+        if (lower.endsWith(".woff2")) return "font/woff2";
+        return "application/octet-stream";
     }
 
     private KeyValuePair[] readJsonBody(HttpExchange ex) throws IOException, InvalidInputException {

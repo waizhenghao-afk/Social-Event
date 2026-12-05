@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: happenu-um
+    runtime: docker
+    plan: free
+    branch: backend
+    healthCheckPath: /api/health
+    envVars:
+      - key: ILMU_API_URL
+        value: https://api.ilmu.ai/v1/chat/completions
+      - key: ILMU_MODEL
+        value: ilmu/nemo-super
+      - key: ILMU_API_KEY
+        sync: false

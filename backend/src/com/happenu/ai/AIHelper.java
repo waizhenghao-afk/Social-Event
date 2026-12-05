@@ -135,12 +135,23 @@ public class AIHelper {
     }
 
     /**
-     * Reads API_KEY, API_URL, MODEL, and TIMEOUT_MS from config.txt.
-     * Supports either key=value lines or a single-line bare API key.
+     * Reads API_KEY, API_URL, MODEL, and TIMEOUT_MS from config.txt first (WIX1002 spec).
+     * When running in a cloud container (e.g. Render) without a local config.txt,
+     * safely falls back to ILMU_API_KEY / ILMU_API_URL / ILMU_MODEL environment variables.
      */
     private static ConfigValues loadConfig() throws AIServiceException {
         File file = resolveConfigFile();
         if (file == null || !file.exists() || !file.isFile()) {
+            String envKey = System.getenv("ILMU_API_KEY");
+            if (envKey != null && !envKey.trim().isEmpty() && !isPlaceholderKey(envKey)) {
+                ConfigValues envCfg = new ConfigValues();
+                envCfg.apiKey = envKey.trim();
+                String envUrl = System.getenv("ILMU_API_URL");
+                if (envUrl != null && !envUrl.trim().isEmpty()) envCfg.apiUrl = envUrl.trim();
+                String envModel = System.getenv("ILMU_MODEL");
+                if (envModel != null && !envModel.trim().isEmpty()) envCfg.model = envModel.trim();
+                return envCfg;
+            }
             throw new AIServiceException("AI service is currently unavailable: " + configPath + " file not found.");
         }
 
