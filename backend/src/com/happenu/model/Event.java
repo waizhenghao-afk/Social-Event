@@ -6,29 +6,36 @@ import com.happenu.util.TextCodec;
 /**
  * Represents a campus event or community posting in HappenU.
  * Supports BOTH:
- *  - Open COMMUNITY posts from any logged-in student (e.g. RECRUITMENT, SEEKING_HELP, SHARING, STUDY_GROUP)
+ *  - Open COMMUNITY posts from any logged-in student (RECRUITMENT, SEEKING_HELP, SHARING, STUDY_GROUP, etc.)
  *  - Certified OFFICIAL events from Verified Organisers (with verified badge & Discover priority boost)
+ * Also tracks AI Safety Shield status (SAFE / CAUTION / HIGH_RISK) and community flags.
  */
 public class Event {
     public static final String TIER_COMMUNITY = "COMMUNITY";
     public static final String TIER_OFFICIAL = "OFFICIAL";
 
     public static final String STATUS_PUBLISHED = "PUBLISHED";
+    public static final String STATUS_UNDER_REVIEW = "UNDER_REVIEW";
     public static final String STATUS_CANCELLED = "CANCELLED";
     public static final String STATUS_REMOVED = "REMOVED";
+
+    public static final String SAFETY_UNSCANNED = "UNSCANNED";
+    public static final String SAFETY_SAFE = "SAFE";
+    public static final String SAFETY_CAUTION = "CAUTION";
+    public static final String SAFETY_HIGH_RISK = "HIGH_RISK";
 
     private final String id;
     private String title;
     private String description;
-    private String category;             // Academic, Technology, Sports, Career, Cultural, Community, Volunteering, Other
-    private String communityIntent;      // GENERAL, RECRUITMENT, SEEKING_HELP, SHARING, STUDY_GROUP, VOLUNTEERING, SOCIAL, WORKSHOP, COMPETITION
-    private String eventTier;            // COMMUNITY or OFFICIAL
-    private String eventDate;            // YYYY-MM-DD
-    private String startTime;            // HH:MM
-    private String endTime;              // HH:MM
+    private String category;
+    private String communityIntent;
+    private String eventTier;
+    private String eventDate;
+    private String startTime;
+    private String endTime;
     private String venue;
     private String targetAudience;
-    private String registrationDeadline; // YYYY-MM-DD
+    private String registrationDeadline;
     private String registrationInfo;
     private int capacity;
     private int registeredCount;
@@ -38,7 +45,10 @@ public class Event {
     private boolean hostVerified;
     private String hostOrganisation;
     private int priorityScore;
-    private String status;               // PUBLISHED, CANCELLED, REMOVED
+    private String status;
+    private String safetyStatus;
+    private String safetyNotes;
+    private int flagCount;
     private final String createdAt;
     private String updatedAt;
 
@@ -49,6 +59,20 @@ public class Event {
                  int registeredCount, int viewCount, String hostUserId,
                  String hostDisplayName, boolean hostVerified, String hostOrganisation,
                  int priorityScore, String status, String createdAt, String updatedAt) {
+        this(id, title, description, category, communityIntent, eventTier, eventDate,
+             startTime, endTime, venue, targetAudience, registrationDeadline, registrationInfo,
+             capacity, registeredCount, viewCount, hostUserId, hostDisplayName, hostVerified,
+             hostOrganisation, priorityScore, status, SAFETY_SAFE, "", 0, createdAt, updatedAt);
+    }
+
+    public Event(String id, String title, String description, String category,
+                 String communityIntent, String eventTier, String eventDate,
+                 String startTime, String endTime, String venue, String targetAudience,
+                 String registrationDeadline, String registrationInfo, int capacity,
+                 int registeredCount, int viewCount, String hostUserId,
+                 String hostDisplayName, boolean hostVerified, String hostOrganisation,
+                 int priorityScore, String status, String safetyStatus, String safetyNotes,
+                 int flagCount, String createdAt, String updatedAt) {
         this.id = id;
         this.title = title;
         this.description = description;
@@ -71,6 +95,9 @@ public class Event {
         this.hostOrganisation = hostOrganisation == null ? "" : hostOrganisation;
         this.priorityScore = priorityScore;
         this.status = status;
+        this.safetyStatus = (safetyStatus == null || safetyStatus.isEmpty()) ? SAFETY_UNSCANNED : safetyStatus;
+        this.safetyNotes = safetyNotes == null ? "" : safetyNotes;
+        this.flagCount = flagCount;
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
     }
@@ -117,6 +144,12 @@ public class Event {
     public void setPriorityScore(int priorityScore) { this.priorityScore = priorityScore; }
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
+    public String getSafetyStatus() { return safetyStatus; }
+    public void setSafetyStatus(String safetyStatus) { this.safetyStatus = safetyStatus; }
+    public String getSafetyNotes() { return safetyNotes; }
+    public void setSafetyNotes(String safetyNotes) { this.safetyNotes = safetyNotes == null ? "" : safetyNotes; }
+    public int getFlagCount() { return flagCount; }
+    public void setFlagCount(int flagCount) { this.flagCount = flagCount; }
     public String getCreatedAt() { return createdAt; }
     public String getUpdatedAt() { return updatedAt; }
     public void setUpdatedAt(String updatedAt) { this.updatedAt = updatedAt; }
@@ -127,38 +160,22 @@ public class Event {
     }
 
     /**
-     * Computes composite Discover ranking score: verified authority boost + engagement signals.
+     * Computes composite Discover ranking score: verified authority boost + engagement - safety penalties.
      */
     public int computeDiscoverRank() {
-        return priorityScore + (registeredCount * 3) + viewCount;
+        int penalty = SAFETY_HIGH_RISK.equals(safetyStatus) ? 80 : (SAFETY_CAUTION.equals(safetyStatus) ? 20 : 0);
+        return priorityScore + (registeredCount * 3) + viewCount - penalty - (flagCount * 15);
     }
 
     public String toFileLine() {
         String[] fields = {
-            id,
-            title,
-            description,
-            category,
-            communityIntent,
-            eventTier,
-            eventDate,
-            startTime,
-            endTime,
-            venue,
-            targetAudience,
-            registrationDeadline,
-            registrationInfo,
-            String.valueOf(capacity),
-            String.valueOf(registeredCount),
-            String.valueOf(viewCount),
-            hostUserId,
-            hostDisplayName,
-            String.valueOf(hostVerified),
-            hostOrganisation,
-            String.valueOf(priorityScore),
-            status,
-            createdAt,
-            updatedAt
+            id, title, description, category, communityIntent, eventTier,
+            eventDate, startTime, endTime, venue, targetAudience,
+            registrationDeadline, registrationInfo,
+            String.valueOf(capacity), String.valueOf(registeredCount), String.valueOf(viewCount),
+            hostUserId, hostDisplayName, String.valueOf(hostVerified), hostOrganisation,
+            String.valueOf(priorityScore), status, createdAt, updatedAt,
+            safetyStatus, safetyNotes, String.valueOf(flagCount)
         };
         return TextCodec.joinFields(fields);
     }
@@ -189,6 +206,9 @@ public class Event {
         sb.append(",\"priorityScore\":").append(priorityScore);
         sb.append(",\"discoverRank\":").append(computeDiscoverRank());
         sb.append(",\"status\":").append(JsonUtil.quote(status));
+        sb.append(",\"safetyStatus\":").append(JsonUtil.quote(safetyStatus));
+        sb.append(",\"safetyNotes\":").append(JsonUtil.quote(safetyNotes));
+        sb.append(",\"flagCount\":").append(flagCount);
         sb.append(",\"createdAt\":").append(JsonUtil.quote(createdAt));
         sb.append(",\"updatedAt\":").append(JsonUtil.quote(updatedAt));
         sb.append('}');

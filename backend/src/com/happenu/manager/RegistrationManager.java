@@ -3,12 +3,14 @@ package com.happenu.manager;
 import com.happenu.exception.DuplicateRegistrationException;
 import com.happenu.exception.EntityNotFoundException;
 import com.happenu.exception.EventFullException;
+import com.happenu.exception.InvalidInputException;
 import com.happenu.exception.RegistrationClosedException;
 import com.happenu.exception.ScheduleConflictException;
 import com.happenu.exception.UnauthorizedActionException;
 import com.happenu.model.Event;
 import com.happenu.model.Registration;
 import com.happenu.model.User;
+import com.happenu.util.SecurityUtil;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -16,7 +18,7 @@ import java.time.format.DateTimeFormatter;
 /**
  * Manages event registrations using a plain Registration[] array and int counter.
  * Enforces business rules: published status, registration deadline, no duplicate
- * registrations, seat capacity, and schedule time-clash detection.
+ * registrations, seat capacity, schedule time-clash detection, and host check-in pass codes.
  */
 public class RegistrationManager {
     private static final DateTimeFormatter ISO_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss");
@@ -42,7 +44,8 @@ public class RegistrationManager {
     }
 
     /**
-     * Registers a user for an event after verifying all five business rules.
+     * Registers a user for an event after verifying all five business rules
+     * and generates a unique Check-In Pass Code (e.g. HU-8F4A2C).
      */
     public Registration register(User user, Event target, EventManager eventManager, String note)
             throws RegistrationClosedException, DuplicateRegistrationException,
@@ -65,7 +68,8 @@ public class RegistrationManager {
 
         if (target.getRegisteredCount() >= target.getCapacity()) {
             throw new EventFullException("Event \"" + target.getTitle() + "\" is full ("
-                    + target.getCapacity() + "/" + target.getCapacity() + " seats taken).");
+                    + target.getCapacity() + "/" + target.getCapacity() + " seats taken). "
+                    + "You can join the FIFO waitlist to be auto-promoted if a spot opens.");
         }
 
         // Schedule clash detection against all other active registrations for this user
@@ -86,10 +90,12 @@ public class RegistrationManager {
         String id = generateId();
         String now = LocalDateTime.now().format(ISO_FMT);
         String cleanNote = note == null ? "" : note.trim();
+        String passCode = "HU-" + SecurityUtil.randomHex(3).toUpperCase();
 
         Registration reg = new Registration(
                 id, target.getId(), user.getId(), user.getFullName(),
-                user.getFaculty(), Registration.STATUS_REGISTERED, cleanNote, now, now
+                user.getFaculty(), Registration.STATUS_REGISTERED, cleanNote,
+                passCode, false, "", now, now
         );
         ensureCapacity();
         registrations[registrationCount++] = reg;
@@ -113,6 +119,50 @@ public class RegistrationManager {
             event.setRegisteredCount(event.getRegisteredCount() - 1);
         }
         return reg;
+    }
+
+    /**
+     * Host or Admin checks in an attendee at the venue using their unique Check-In Pass Code.
+     */
+    public Registration checkInByCode(User actor, Event event, String checkInCode)
+            throws UnauthorizedActionException, InvalidInputException, EntityNotFoundException {
+        if (!event.getHostUserId().equals(actor.getId()) && !actor.canModerateAllEvents()) {
+            throw new UnauthorizedActionException("Only the event host or an administrator can check in attendees.");
+        }
+        if (checkInCode == null || checkInCode.trim().isEmpty()) {
+            throw new InvalidInputException("Check-in pass code is required.");
+        }
+        String code = checkInCode.trim().toUpperCase();
+        for (int i = 0; i < registrationCount; i++) {
+            Registration r = registrations[i];
+            if (r.getEventId().equals(event.getId())
+                    && Registration.STATUS_REGISTERED.equals(r.getStatus())
+                    && code.equalsIgnoreCase(r.getCheckInCode())) {
+                if (r.isCheckedIn()) {
+                    throw new InvalidInputException("Attendee " + r.getAttendeeName()
+                            + " was already checked in at " + r.getCheckedInAt() + ".");
+                }
+                String now = LocalDateTime.now().format(ISO_FMT);
+                r.setCheckedIn(true);
+                r.setCheckedInAt(now);
+                r.setUpdatedAt(now);
+                return r;
+            }
+        }
+        throw new EntityNotFoundException("No active registration matches check-in code \"" + code + "\" for this event.");
+    }
+
+    public int countCheckedInForEvent(String eventId) {
+        int total = 0;
+        for (int i = 0; i < registrationCount; i++) {
+            Registration r = registrations[i];
+            if (r.getEventId().equals(eventId)
+                    && Registration.STATUS_REGISTERED.equals(r.getStatus())
+                    && r.isCheckedIn()) {
+                total++;
+            }
+        }
+        return total;
     }
 
     public Registration findActiveRegistration(String userId, String eventId) {
@@ -144,9 +194,6 @@ public class RegistrationManager {
         return exact;
     }
 
-    /**
-     * Returns all registrations for an event. Only the event host or an Admin may inspect the roster.
-     */
     public Registration[] getRegistrationsForEvent(User actor, Event event) throws UnauthorizedActionException {
         if (!event.getHostUserId().equals(actor.getId()) && !actor.canModerateAllEvents()) {
             throw new UnauthorizedActionException("Only the event host or an administrator can view event registrations.");
@@ -180,9 +227,6 @@ public class RegistrationManager {
         return copy;
     }
 
-    /**
-     * Reconciles each event's registeredCount against loaded active registrations.
-     */
     public void syncCountsWithEvents(EventManager eventManager) {
         Event[] all = eventManager.getAllEvents();
         for (int i = 0; i < all.length; i++) {
