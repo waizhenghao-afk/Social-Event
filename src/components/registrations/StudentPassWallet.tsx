@@ -69,15 +69,15 @@ export const StudentPassWallet: React.FC<StudentPassWalletProps> = ({
         </div>
 
         <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <div className="rounded-2xl border border-[#15803D]/25 bg-[#E3ECE6]/65 p-4 dark:border-[#34D399]/25 dark:bg-[#10B981]/12">
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#1B4332] dark:text-[#34D399]">
+          <div className="rounded-2xl border border-[#15803D]/25 bg-[#E3ECE6]/65 p-4 dark:border-[#34D399]/45 dark:bg-[#112620]">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#1B4332] dark:text-[#6EE7B7]">
               <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
               <span>Attended</span>
             </div>
-            <p className="mt-1.5 font-display text-2xl font-bold tabular-nums text-[#1D1D1F] dark:text-[#F5F5F7]">
+            <p className="mt-1.5 font-display text-2xl font-bold tabular-nums text-[#1D1D1F] dark:text-white">
               {profile.attendedCount}
             </p>
-            <p className="mt-0.5 text-[11px] text-[#1B4332]/85 dark:text-[#34D399]/85">
+            <p className="mt-0.5 text-[11px] font-medium text-[#1B4332]/85 dark:text-[#A7F3D0]">
               Verified check-ins
             </p>
           </div>
@@ -203,3 +203,4 @@ export const StudentPassWallet: React.FC<StudentPassWalletProps> = ({
     </section>
   );
 };
+
