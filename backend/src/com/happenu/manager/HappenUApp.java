@@ -291,6 +291,27 @@ public class HappenUApp {
     public synchronized CancelResult cancelRegistration(User actor, String eventId)
             throws EntityNotFoundException, DataPersistenceException {
         Registration cancelled = registrationManager.cancelRegistration(actor, eventId, eventManager);
+        return promoteAfterCancel(cancelled, eventId);
+    }
+
+    public synchronized CancelResult cancelRegistrationById(User actor, String registrationId)
+            throws EntityNotFoundException, DataPersistenceException {
+        Registration[] mine = registrationManager.getRegistrationsByUser(actor.getId(), true);
+        Registration target = null;
+        for (int i = 0; i < mine.length; i++) {
+            if (mine[i].getId().equals(registrationId)) {
+                target = mine[i];
+                break;
+            }
+        }
+        if (target == null) {
+            throw new EntityNotFoundException("Active registration not found: " + registrationId);
+        }
+        Registration cancelled = registrationManager.cancelRegistration(actor, target.getEventId(), eventManager);
+        return promoteAfterCancel(cancelled, target.getEventId());
+    }
+
+    private CancelResult promoteAfterCancel(Registration cancelled, String eventId) throws DataPersistenceException {
         Event event = eventManager.findById(eventId);
         Registration promoted = null;
 

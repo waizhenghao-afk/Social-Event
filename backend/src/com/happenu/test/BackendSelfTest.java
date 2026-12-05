@@ -335,6 +335,43 @@ public class BackendSelfTest {
             HttpResp tooBig = httpRequest("POST", base + "/api/ai/parse-announcement", token, huge.toString());
             check("HTTP request >64 KB rejected safely with 400 INVALID_INPUT",
                     tooBig.status == 400 && tooBig.body.contains("INVALID_INPUT"));
+
+            // React Frontend Contract Verification (exact routes from src/services/*.ts & BACKEND_INTEGRATION.md)
+            HttpResp kwLogin = httpRequest("POST", base + "/api/auth/login", null,
+                    "{\"email\":\"kangwei@siswa.um.edu.my\",\"password\":\"Password123!\"}");
+            String kwToken = JsonUtil.extractStringValueAfterKey(kwLogin.body, "token", 0);
+            check("React Student demo login (kangwei@siswa.um.edu.my) returns success:true + token",
+                    kwLogin.status == 200 && kwLogin.body.contains("\"success\":true") && kwToken != null);
+
+            HttpResp authMe = httpRequest("GET", base + "/api/auth/me", kwToken, null);
+            check("React GET /api/auth/me returns User with name & role",
+                    authMe.status == 200 && authMe.body.contains("\"name\":\"Ho Kang Wei\"") && authMe.body.contains("\"role\":\"STUDENT\""));
+
+            HttpResp myRegs = httpRequest("GET", base + "/api/registrations/me", kwToken, null);
+            HttpResp wallet = httpRequest("GET", base + "/api/registrations/me/participation-profile", kwToken, null);
+            HttpResp favs = httpRequest("GET", base + "/api/favourites", kwToken, null);
+            HttpResp aiSum = httpRequest("GET", base + "/api/ai/events/E0001/summary", kwToken, null);
+            HttpResp recs = httpRequest("GET", base + "/api/recommendations", kwToken, null);
+            check("React student routes (/registrations/me, /participation-profile, /favourites, /ai/summary, /recommendations) all return 200",
+                    myRegs.status == 200 && wallet.status == 200 && wallet.body.contains("\"currentTier\"")
+                    && favs.status == 200 && aiSum.status == 200 && aiSum.body.contains("\"bullets\"")
+                    && recs.status == 200 && recs.body.contains("\"items\""));
+
+            HttpResp pekomLogin = httpRequest("POST", base + "/api/auth/login", null,
+                    "{\"email\":\"pekom@siswa.um.edu.my\",\"password\":\"Password123!\"}");
+            String pekomToken = JsonUtil.extractStringValueAfterKey(pekomLogin.body, "token", 0);
+            HttpResp orgEvents = httpRequest("GET", base + "/api/organiser/events", pekomToken, null);
+            check("React Organiser demo login (pekom@siswa.um.edu.my) returns role ORGANISER & /organiser/events 200",
+                    pekomLogin.status == 200 && pekomLogin.body.contains("\"role\":\"ORGANISER\"") && orgEvents.status == 200);
+
+            HttpResp adminLogin = httpRequest("POST", base + "/api/auth/login", null,
+                    "{\"email\":\"admin.hep@um.edu.my\",\"password\":\"Password123!\"}");
+            String adminToken = JsonUtil.extractStringValueAfterKey(adminLogin.body, "token", 0);
+            HttpResp adminDash = httpRequest("GET", base + "/api/admin/dashboard", adminToken, null);
+            HttpResp adminApps = httpRequest("GET", base + "/api/admin/organiser-applications", adminToken, null);
+            check("React Admin demo login (admin.hep@um.edu.my) & /admin/dashboard + /admin/organiser-applications return 200",
+                    adminLogin.status == 200 && adminDash.status == 200 && adminDash.body.contains("\"categoryDistribution\"")
+                    && adminApps.status == 200);
         } finally {
             server.stop();
         }

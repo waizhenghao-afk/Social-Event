@@ -41,13 +41,12 @@ import java.util.concurrent.Executors;
 /**
  * Production-hardened, zero-dependency pure-Java HTTP REST API server built on
  * JDK's com.sun.net.httpserver.
- * - Bounded thread pool (8 threads) so slow AI calls never freeze normal browsing
- * - Full CORS preflight + security headers + 64 KB request body cap
- * - Pagination on GET /api/events
- * - Serves live browser playground at GET / and frontend SDK at GET /happenu-api.js
+ * Speaks natively to the React/TypeScript frontend (src/services/*.ts) AND all
+ * HappenU Stage-2 endpoints (AI WhatsApp Parser, Scam Shield, FIFO Waitlist,
+ * Check-In Pass Codes, .ics Calendar, Notifications).
  */
 public class HttpApiServer {
-    private static final int MAX_BODY_BYTES = 65536; // 64 KB request size guard
+    private static final int MAX_BODY_BYTES = 65536;
 
     private final HappenUApp app;
     private final int port;
@@ -69,12 +68,8 @@ public class HttpApiServer {
     }
 
     public void stop() {
-        if (server != null) {
-            server.stop(0);
-        }
-        if (executor != null) {
-            executor.shutdownNow();
-        }
+        if (server != null) server.stop(0);
+        if (executor != null) executor.shutdownNow();
     }
 
     public int getPort() {
@@ -145,24 +140,27 @@ public class HttpApiServer {
             String data = "{\"categories\":" + JsonUtil.toJsonStringArray(ValidationUtil.VALID_CATEGORIES)
                     + ",\"communityIntents\":" + JsonUtil.toJsonStringArray(ValidationUtil.VALID_INTENTS)
                     + ",\"eventTiers\":[\"COMMUNITY\",\"OFFICIAL\"]"
-                    + ",\"roles\":[\"STUDENT\",\"VERIFIED_ORGANISER\",\"ADMIN\"]"
+                    + ",\"roles\":[\"STUDENT\",\"ORGANISER\",\"ADMIN\"]"
                     + ",\"safetyLevels\":[\"SAFE\",\"CAUTION\",\"HIGH_RISK\"]}";
             sendOk(ex, 200, data);
             return;
         }
 
-        // --- Auth ---
+        // --- Auth & Profile (supports both React /api/auth/me, /api/users/profile & /api/users/me) ---
         if ("POST".equals(method) && "/api/auth/register".equals(path)) {
             KeyValuePair[] body = readJsonBody(ex);
+            String fullName = firstNonEmpty(JsonUtil.getField(body, "fullName"), JsonUtil.getField(body, "name"));
+            String interests = normalizeInterestsField(JsonUtil.getField(body, "interests"));
             Session session = app.registerStudentAndLogin(
-                    JsonUtil.getField(body, "fullName"),
+                    fullName,
                     JsonUtil.getField(body, "email"),
                     JsonUtil.getField(body, "password"),
                     JsonUtil.getField(body, "faculty"),
-                    JsonUtil.getField(body, "interests")
+                    interests
             );
             User user = app.getUserManager().requireById(session.getUserId());
-            sendOk(ex, 201, "{\"token\":" + JsonUtil.quote(session.getToken()) + ",\"user\":" + user.toJson() + "}");
+            sendOk(ex, 201, "{\"token\":" + JsonUtil.quote(session.getToken())
+                    + ",\"user\":" + FrontendDtoMapper.toUserJson(user) + "}");
             return;
         }
         if ("POST".equals(method) && "/api/auth/login".equals(path)) {
@@ -172,7 +170,8 @@ public class HttpApiServer {
                     JsonUtil.getField(body, "password")
             );
             User user = app.getUserManager().requireById(session.getUserId());
-            sendOk(ex, 200, "{\"token\":" + JsonUtil.quote(session.getToken()) + ",\"user\":" + user.toJson() + "}");
+            sendOk(ex, 200, "{\"token\":" + JsonUtil.quote(session.getToken())
+                    + ",\"user\":" + FrontendDtoMapper.toUserJson(user) + "}");
             return;
         }
         if ("POST".equals(method) && "/api/auth/logout".equals(path)) {
@@ -180,29 +179,27 @@ public class HttpApiServer {
             sendOk(ex, 200, "{\"loggedOut\":true}");
             return;
         }
-
-        // --- Current User Profile, Lists, Notifications, Waitlist & Public Reputation ---
-        if ("GET".equals(method) && "/api/users/me".equals(path)) {
+        if ("GET".equals(method) && ("/api/auth/me".equals(path) || "/api/users/me".equals(path))) {
             User me = app.requireAuthenticatedUser(token);
-            sendOk(ex, 200, me.toJson());
+            sendOk(ex, 200, FrontendDtoMapper.toUserJson(me));
             return;
         }
-        if (("PATCH".equals(method) || "PUT".equals(method)) && "/api/users/me".equals(path)) {
+        if (("PATCH".equals(method) || "PUT".equals(method))
+                && ("/api/users/me".equals(path) || "/api/users/profile".equals(path))) {
             User me = app.requireAuthenticatedUser(token);
             KeyValuePair[] body = readJsonBody(ex);
-            User updated = app.updateProfile(
-                    me,
-                    JsonUtil.getField(body, "fullName"),
-                    JsonUtil.getField(body, "faculty"),
-                    JsonUtil.getField(body, "interests")
-            );
-            sendOk(ex, 200, updated.toJson());
+            String fullName = firstNonEmpty(JsonUtil.getField(body, "fullName"), JsonUtil.getField(body, "name"));
+            String interests = bodyHasField(body, "interests")
+                    ? normalizeInterestsField(JsonUtil.getField(body, "interests")) : null;
+            User updated = app.updateProfile(me, fullName, JsonUtil.getField(body, "faculty"), interests);
+            sendOk(ex, 200, FrontendDtoMapper.toUserJson(updated));
             return;
         }
+
+        // --- Personal Lists, Notifications, Waitlist & Host Reputation ---
         if ("GET".equals(method) && "/api/users/me/events".equals(path)) {
             User me = app.requireAuthenticatedUser(token);
-            Event[] hosted = app.getEventManager().getEventsByHost(me.getId());
-            sendOk(ex, 200, eventsToJsonArray(hosted));
+            sendOk(ex, 200, eventsToJsonArray(app.getEventManager().getEventsByHost(me.getId())));
             return;
         }
         if ("GET".equals(method) && "/api/users/me/registrations".equals(path)) {
@@ -212,11 +209,54 @@ public class HttpApiServer {
             sendOk(ex, 200, enrichedRegistrationsJson(regs));
             return;
         }
+        if ("GET".equals(method) && "/api/registrations/me".equals(path)) {
+            User me = app.requireAuthenticatedUser(token);
+            Registration[] regs = app.getRegistrationManager().getRegistrationsByUser(me.getId(), false);
+            sendOk(ex, 200, registrationsToJsonArray(regs));
+            return;
+        }
+        if ("GET".equals(method) && "/api/registrations/me/participation-profile".equals(path)) {
+            User me = app.requireAuthenticatedUser(token);
+            sendOk(ex, 200, FrontendDtoMapper.buildParticipationProfileJson(me, app));
+            return;
+        }
+        if (path.startsWith("/api/registrations/") && path.endsWith("/cancel") && "POST".equals(method)) {
+            User me = app.requireAuthenticatedUser(token);
+            String rem = path.substring("/api/registrations/".length());
+            String[] parts = splitPath(rem);
+            if (parts.length == 2 && "cancel".equals(parts[1])) {
+                HappenUApp.CancelResult res = app.cancelRegistrationById(me, parts[0]);
+                sendOk(ex, 200, FrontendDtoMapper.toRegistrationJson(res.cancelled, app));
+                return;
+            }
+        }
         if ("GET".equals(method) && "/api/users/me/favourites".equals(path)) {
             User me = app.requireAuthenticatedUser(token);
             Favourite[] favs = app.getFavouriteManager().getFavouritesByUser(me.getId());
             sendOk(ex, 200, enrichedFavouritesJson(favs));
             return;
+        }
+        if ("GET".equals(method) && "/api/favourites".equals(path)) {
+            User me = app.requireAuthenticatedUser(token);
+            Favourite[] favs = app.getFavouriteManager().getFavouritesByUser(me.getId());
+            Event[] favEvents = resolveEventsFromFavourites(favs);
+            sendOk(ex, 200, eventsToJsonArray(favEvents));
+            return;
+        }
+        if (path.startsWith("/api/favourites/")) {
+            String eventId = path.substring("/api/favourites/".length());
+            if ("POST".equals(method)) {
+                User me = app.requireAuthenticatedUser(token);
+                app.addFavourite(me, eventId);
+                sendOk(ex, 200, "{\"eventIds\":" + favouriteIdsJson(me.getId()) + "}");
+                return;
+            }
+            if ("DELETE".equals(method)) {
+                User me = app.requireAuthenticatedUser(token);
+                app.removeFavourite(me, eventId);
+                sendOk(ex, 200, "{\"eventIds\":" + favouriteIdsJson(me.getId()) + "}");
+                return;
+            }
         }
         if ("GET".equals(method) && "/api/users/me/waitlist".equals(path)) {
             User me = app.requireAuthenticatedUser(token);
@@ -250,32 +290,35 @@ public class HttpApiServer {
             }
         }
 
-        // --- Events Collection (Paginated!) ---
+        // --- Events Collection (Paginated, supports React & Stage-2 query params) ---
         if ("GET".equals(method) && "/api/events".equals(path)) {
             User optional = app.findOptionalUser(token);
+            String kw = firstNonEmpty(JsonUtil.getField(query, "q"), JsonUtil.getField(query, "searchQuery"));
+            String cat = JsonUtil.getField(query, "category");
+            if ("All Categories".equalsIgnoreCase(cat)) cat = null;
             boolean verifiedOnly = "true".equalsIgnoreCase(JsonUtil.getField(query, "verifiedOnly"));
+            String sortParam = mapSortParam(JsonUtil.getField(query, "sortBy"));
+
             Event[] allMatched = app.discoverEvents(
-                    optional,
-                    JsonUtil.getField(query, "q"),
-                    JsonUtil.getField(query, "category"),
+                    optional, kw, cat,
                     JsonUtil.getField(query, "intent"),
                     JsonUtil.getField(query, "tier"),
                     verifiedOnly,
                     JsonUtil.getField(query, "dateFrom"),
                     JsonUtil.getField(query, "dateTo"),
-                    JsonUtil.getField(query, "sortBy")
+                    sortParam
             );
             int page = parseIntOrDefault(JsonUtil.getField(query, "page"), 1, 1, 10000);
-            int pageSize = parseIntOrDefault(JsonUtil.getField(query, "pageSize"), 20, 1, 100);
+            int pageSize = parseIntOrDefault(
+                    firstNonEmpty(JsonUtil.getField(query, "pageSize"), JsonUtil.getField(query, "size")), 20, 1, 100);
             int totalItems = allMatched.length;
             int totalPages = totalItems == 0 ? 1 : (totalItems + pageSize - 1) / pageSize;
             int start = (page - 1) * pageSize;
             int end = Math.min(totalItems, start + pageSize);
             int sliceLen = start >= totalItems ? 0 : (end - start);
             Event[] slice = new Event[sliceLen];
-            for (int i = 0; i < sliceLen; i++) {
-                slice[i] = allMatched[start + i];
-            }
+            for (int i = 0; i < sliceLen; i++) slice[i] = allMatched[start + i];
+
             String data = "{\"count\":" + slice.length
                     + ",\"pagination\":{\"page\":" + page + ",\"pageSize\":" + pageSize
                     + ",\"totalItems\":" + totalItems + ",\"totalPages\":" + totalPages + "}"
@@ -283,29 +326,75 @@ public class HttpApiServer {
             sendOk(ex, 200, data);
             return;
         }
-        if ("POST".equals(method) && "/api/events".equals(path)) {
+        if ("POST".equals(method) && ("/api/events".equals(path) || "/api/organiser/events".equals(path))) {
             User host = app.requireAuthenticatedUser(token);
             KeyValuePair[] body = readJsonBody(ex);
-            int capacity = ValidationUtil.parsePositiveInt(
-                    JsonUtil.getField(body, "capacity"), "Capacity", 1, 10000);
-            Event created = app.createEvent(
-                    host,
-                    JsonUtil.getField(body, "title"),
-                    JsonUtil.getField(body, "description"),
-                    JsonUtil.getField(body, "category"),
-                    JsonUtil.getField(body, "communityIntent"),
-                    JsonUtil.getField(body, "eventTier"),
-                    JsonUtil.getField(body, "eventDate"),
-                    JsonUtil.getField(body, "startTime"),
-                    JsonUtil.getField(body, "endTime"),
-                    JsonUtil.getField(body, "venue"),
-                    JsonUtil.getField(body, "targetAudience"),
-                    JsonUtil.getField(body, "registrationDeadline"),
-                    JsonUtil.getField(body, "registrationInfo"),
-                    capacity
-            );
-            sendOk(ex, 201, created.toJson());
+            Event created = createEventFromFlexibleBody(host, body);
+            sendOk(ex, 201, FrontendDtoMapper.toEventJson(created));
             return;
+        }
+
+        // --- React Organiser Routes (/api/organiser/*) ---
+        if ("GET".equals(method) && "/api/organiser/events".equals(path)) {
+            User me = app.requireAuthenticatedUser(token);
+            Event[] mine = app.getEventManager().getEventsByHost(me.getId());
+            sendOk(ex, 200, eventsToJsonArray(mine));
+            return;
+        }
+        if ("POST".equals(method) && "/api/organiser/apply".equals(path)) {
+            User applicant = app.requireAuthenticatedUser(token);
+            KeyValuePair[] body = readJsonBody(ex);
+            OrganiserApplication created = createApplicationFromFlexibleBody(applicant, body);
+            sendOk(ex, 201, FrontendDtoMapper.toApplicationJson(created, app));
+            return;
+        }
+        if ("GET".equals(method) && "/api/organiser/application/me".equals(path)) {
+            User me = app.requireAuthenticatedUser(token);
+            OrganiserApplication[] mine = app.getApplicationManager().getApplicationsByUser(me.getId());
+            if (mine.length == 0) {
+                sendOk(ex, 200, "null");
+            } else {
+                sendOk(ex, 200, FrontendDtoMapper.toApplicationJson(mine[mine.length - 1], app));
+            }
+            return;
+        }
+        if (path.startsWith("/api/organiser/events/")) {
+            String rem = path.substring("/api/organiser/events/".length());
+            String[] parts = splitPath(rem);
+            if (parts.length == 1) {
+                String eventId = parts[0];
+                User actor = app.requireAuthenticatedUser(token);
+                if ("GET".equals(method)) {
+                    Event ev = app.getEventManager().requireById(eventId);
+                    if (!ev.getHostUserId().equals(actor.getId()) && !actor.canModerateAllEvents()) {
+                        throw new UnauthorizedActionException("You can only view or manage your own events.");
+                    }
+                    sendOk(ex, 200, FrontendDtoMapper.toEventJson(ev));
+                    return;
+                }
+                if ("PUT".equals(method) || "PATCH".equals(method)) {
+                    KeyValuePair[] body = readJsonBody(ex);
+                    Event updated = updateEventFromFlexibleBody(actor, eventId, body);
+                    sendOk(ex, 200, FrontendDtoMapper.toEventJson(updated));
+                    return;
+                }
+            } else if (parts.length == 2) {
+                String eventId = parts[0];
+                String action = parts[1];
+                User actor = app.requireAuthenticatedUser(token);
+                if ("cancel".equals(action) && "POST".equals(method)) {
+                    Event cancelled = app.updateEvent(actor, eventId, null, null, null, null,
+                            null, null, null, null, null, null, null, null, Event.STATUS_CANCELLED);
+                    sendOk(ex, 200, FrontendDtoMapper.toEventJson(cancelled));
+                    return;
+                }
+                if ("registrations".equals(action) && "GET".equals(method)) {
+                    Event ev = app.getEventManager().requireById(eventId);
+                    Registration[] roster = app.getRegistrationManager().getRegistrationsForEvent(actor, ev);
+                    sendOk(ex, 200, registrationsToJsonArray(roster));
+                    return;
+                }
+            }
         }
 
         // --- Event Item & Sub-resources: /api/events/{id}[/action] ---
@@ -324,7 +413,7 @@ public class HttpApiServer {
                     int waitlistPos = optional == null ? 0
                             : app.getWaitlistManager().getPosition(optional.getId(), eventId);
                     int waitlistCount = app.getWaitlistManager().countForEvent(eventId);
-                    String data = "{\"event\":" + event.toJson()
+                    String data = "{\"event\":" + FrontendDtoMapper.toEventJson(event)
                             + ",\"isRegistered\":" + (activeReg != null)
                             + ",\"myCheckInCode\":" + JsonUtil.quote(activeReg == null ? "" : activeReg.getCheckInCode())
                             + ",\"isFavourited\":" + isFavourited
@@ -336,26 +425,8 @@ public class HttpApiServer {
                 if ("PATCH".equals(method) || "PUT".equals(method)) {
                     User actor = app.requireAuthenticatedUser(token);
                     KeyValuePair[] body = readJsonBody(ex);
-                    String capRaw = JsonUtil.getField(body, "capacity");
-                    Integer capObj = (capRaw == null || capRaw.trim().isEmpty())
-                            ? null : Integer.valueOf(ValidationUtil.parsePositiveInt(capRaw, "Capacity", 1, 10000));
-                    Event updated = app.updateEvent(
-                            actor, eventId,
-                            JsonUtil.getField(body, "title"),
-                            JsonUtil.getField(body, "description"),
-                            JsonUtil.getField(body, "category"),
-                            JsonUtil.getField(body, "communityIntent"),
-                            JsonUtil.getField(body, "eventDate"),
-                            JsonUtil.getField(body, "startTime"),
-                            JsonUtil.getField(body, "endTime"),
-                            JsonUtil.getField(body, "venue"),
-                            JsonUtil.getField(body, "targetAudience"),
-                            JsonUtil.getField(body, "registrationDeadline"),
-                            JsonUtil.getField(body, "registrationInfo"),
-                            capObj,
-                            JsonUtil.getField(body, "status")
-                    );
-                    sendOk(ex, 200, updated.toJson());
+                    Event updated = updateEventFromFlexibleBody(actor, eventId, body);
+                    sendOk(ex, 200, FrontendDtoMapper.toEventJson(updated));
                     return;
                 }
                 if ("DELETE".equals(method)) {
@@ -368,19 +439,19 @@ public class HttpApiServer {
                 String eventId = parts[0];
                 String action = parts[1];
 
-                if ("register".equals(action) && "POST".equals(method)) {
+                if (("register".equals(action) || "registrations".equals(action)) && "POST".equals(method)) {
                     User student = app.requireAuthenticatedUser(token);
                     KeyValuePair[] body = readJsonBody(ex);
                     Registration reg = app.registerForEvent(student, eventId, JsonUtil.getField(body, "note"));
-                    sendOk(ex, 201, reg.toJson());
+                    sendOk(ex, 201, FrontendDtoMapper.toRegistrationJson(reg, app));
                     return;
                 }
                 if ("register".equals(action) && "DELETE".equals(method)) {
                     User student = app.requireAuthenticatedUser(token);
                     HappenUApp.CancelResult res = app.cancelRegistration(student, eventId);
-                    String data = "{\"cancelled\":" + res.cancelled.toJson()
+                    String data = "{\"cancelled\":" + FrontendDtoMapper.toRegistrationJson(res.cancelled, app)
                             + ",\"promotedFromWaitlist\":"
-                            + (res.promotedFromWaitlist == null ? "null" : res.promotedFromWaitlist.toJson()) + "}";
+                            + (res.promotedFromWaitlist == null ? "null" : FrontendDtoMapper.toRegistrationJson(res.promotedFromWaitlist, app)) + "}";
                     sendOk(ex, 200, data);
                     return;
                 }
@@ -397,7 +468,7 @@ public class HttpApiServer {
                     User actor = app.requireAuthenticatedUser(token);
                     KeyValuePair[] body = readJsonBody(ex);
                     Registration checked = app.checkInAttendee(actor, eventId, JsonUtil.getField(body, "checkInCode"));
-                    sendOk(ex, 200, checked.toJson());
+                    sendOk(ex, 200, FrontendDtoMapper.toRegistrationJson(checked, app));
                     return;
                 }
                 if ("waitlist".equals(action) && "POST".equals(method)) {
@@ -461,7 +532,7 @@ public class HttpApiServer {
                     User optional = app.findOptionalUser(token);
                     boolean strict = "true".equalsIgnoreCase(JsonUtil.getField(query, "strict"));
                     AIResult result = app.summariseEvent(eventId, optional, strict);
-                    sendOk(ex, 200, result.toJson());
+                    sendOk(ex, 200, FrontendDtoMapper.toEventSummaryResponseJson(eventId, result));
                     return;
                 }
                 if ("ai-safety".equals(action) && "POST".equals(method)) {
@@ -474,13 +545,38 @@ public class HttpApiServer {
             }
         }
 
-        // --- AI Endpoints ---
+        // --- AI Endpoints (React Contracts + Stage-2 Contracts) ---
+        if (path.startsWith("/api/ai/events/") && path.endsWith("/summary") && "GET".equals(method)) {
+            String rem = path.substring("/api/ai/events/".length());
+            String[] parts = splitPath(rem);
+            if (parts.length == 2 && "summary".equals(parts[1])) {
+                User optional = app.findOptionalUser(token);
+                boolean strict = "true".equalsIgnoreCase(JsonUtil.getField(query, "strict"));
+                AIResult result = app.summariseEvent(parts[0], optional, strict);
+                sendOk(ex, 200, FrontendDtoMapper.toEventSummaryResponseJson(parts[0], result));
+                return;
+            }
+        }
+        if ("GET".equals(method) && "/api/recommendations".equals(path)) {
+            User optional = app.findOptionalUser(token);
+            Event[] top = app.discoverEvents(optional, null, null, null, null, false, null, null, "priority");
+            if (optional == null) {
+                String guestRes = "{\"source\":\"GUEST_FEATURED\",\"items\":" + buildGuestRecItemsJson(top) + "}";
+                sendOk(ex, 200, guestRes);
+                return;
+            }
+            boolean strict = "true".equalsIgnoreCase(JsonUtil.getField(query, "strict"));
+            AIResult result = app.recommendEvents(optional, "", strict);
+            sendOk(ex, 200, FrontendDtoMapper.toRecommendationResponseJson(result, top));
+            return;
+        }
         if ("POST".equals(method) && "/api/ai/recommendations".equals(path)) {
             User student = app.requireAuthenticatedUser(token);
             KeyValuePair[] body = readJsonBody(ex);
             boolean strict = "true".equalsIgnoreCase(JsonUtil.getField(query, "strict"));
             AIResult result = app.recommendEvents(student, JsonUtil.getField(body, "interests"), strict);
-            sendOk(ex, 200, result.toJson());
+            Event[] top = app.discoverEvents(student, null, null, null, null, false, null, null, "priority");
+            sendOk(ex, 200, FrontendDtoMapper.toRecommendationResponseJson(result, top));
             return;
         }
         if ("POST".equals(method) && "/api/ai/classify-event".equals(path)) {
@@ -488,11 +584,7 @@ public class HttpApiServer {
             KeyValuePair[] body = readJsonBody(ex);
             boolean strict = "true".equalsIgnoreCase(JsonUtil.getField(query, "strict"));
             AIResult result = app.classifyEventDraft(
-                    actor,
-                    JsonUtil.getField(body, "title"),
-                    JsonUtil.getField(body, "description"),
-                    strict
-            );
+                    actor, JsonUtil.getField(body, "title"), JsonUtil.getField(body, "description"), strict);
             sendOk(ex, 200, result.toJson());
             return;
         }
@@ -513,20 +605,30 @@ public class HttpApiServer {
             return;
         }
 
+        // --- Google Calendar Integration Status (Honest .ics Fallback) ---
+        if ("GET".equals(method) && "/api/integrations/google-calendar/status".equals(path)) {
+            app.requireAuthenticatedUser(token);
+            sendOk(ex, 200, "{\"connectionState\":\"DISCONNECTED\",\"backendConfigured\":false,\"reminderMinutes\":60,\"syncedRecords\":{},\"lastError\":null}");
+            return;
+        }
+        if ("POST".equals(method) && path.startsWith("/api/integrations/google-calendar/")) {
+            User me = app.requireAuthenticatedUser(token);
+            if (path.endsWith("/disconnect")) {
+                sendOk(ex, 200, "{\"connectionState\":\"DISCONNECTED\",\"backendConfigured\":false,\"reminderMinutes\":60,\"syncedRecords\":{},\"lastError\":null}");
+                return;
+            }
+            sendOk(ex, 200, "{\"connectionState\":\"DISCONNECTED\",\"backendConfigured\":false,\"connectedEmail\":"
+                    + JsonUtil.quote(me.getEmail())
+                    + ",\"reminderMinutes\":60,\"syncedRecords\":{},\"lastError\":{\"category\":\"AUTHORISATION\",\"message\":\"Direct Google OAuth is not configured on this local server. Use the built-in .ics Calendar Download button for instant Google/Apple Calendar import!\"}}");
+            return;
+        }
+
         // --- Optional Verified Organiser Applications ---
         if ("POST".equals(method) && "/api/organiser-applications".equals(path)) {
             User applicant = app.requireAuthenticatedUser(token);
             KeyValuePair[] body = readJsonBody(ex);
-            OrganiserApplication created = app.applyForVerification(
-                    applicant,
-                    JsonUtil.getField(body, "organisationName"),
-                    JsonUtil.getField(body, "roleInOrganisation"),
-                    JsonUtil.getField(body, "verificationCodeRef"),
-                    JsonUtil.getField(body, "pastTrackRecord"),
-                    JsonUtil.getField(body, "proofLink"),
-                    JsonUtil.getField(body, "statement")
-            );
-            sendOk(ex, 201, created.toJson());
+            OrganiserApplication created = createApplicationFromFlexibleBody(applicant, body);
+            sendOk(ex, 201, FrontendDtoMapper.toApplicationJson(created, app));
             return;
         }
         if ("GET".equals(method) && "/api/organiser-applications/me".equals(path)) {
@@ -536,11 +638,21 @@ public class HttpApiServer {
             return;
         }
 
-        // --- Admin Endpoints ---
+        // --- Admin Endpoints (React Admin Console + Stage-2 Moderation) ---
+        if ("GET".equals(method) && "/api/admin/dashboard".equals(path)) {
+            requireAdmin(token);
+            sendOk(ex, 200, FrontendDtoMapper.buildAdminDashboardJson(app));
+            return;
+        }
+        if ("GET".equals(method) && "/api/admin/activity".equals(path)) {
+            requireAdmin(token);
+            sendOk(ex, 200, "[]");
+            return;
+        }
         if ("GET".equals(method) && "/api/admin/organiser-applications".equals(path)) {
             requireAdmin(token);
             OrganiserApplication[] apps = app.getApplicationManager().getApplications(JsonUtil.getField(query, "status"));
-            sendOk(ex, 200, "{\"count\":" + apps.length + ",\"applications\":" + applicationsToJsonArray(apps) + "}");
+            sendOk(ex, 200, applicationsToJsonArray(apps));
             return;
         }
         if (path.startsWith("/api/admin/organiser-applications/")) {
@@ -556,20 +668,34 @@ public class HttpApiServer {
                     sendOk(ex, 200, result.toJson());
                     return;
                 }
+                if ("approve".equals(action)) {
+                    OrganiserApplication reviewed = app.reviewOrganiserApplication(admin, appId, true, "Approved by administrator.");
+                    sendOk(ex, 200, FrontendDtoMapper.toApplicationJson(reviewed, app));
+                    return;
+                }
+                if ("reject".equals(action)) {
+                    KeyValuePair[] body = readJsonBody(ex);
+                    String reason = firstNonEmpty(JsonUtil.getField(body, "rejectionReason"), JsonUtil.getField(body, "adminNotes"));
+                    OrganiserApplication reviewed = app.reviewOrganiserApplication(admin, appId, false, reason);
+                    sendOk(ex, 200, FrontendDtoMapper.toApplicationJson(reviewed, app));
+                    return;
+                }
                 if ("review".equals(action)) {
                     KeyValuePair[] body = readJsonBody(ex);
                     String approveRaw = JsonUtil.getField(body, "approve");
-                    if (approveRaw == null) {
-                        throw new InvalidInputException("Field 'approve' (true or false) is required.");
-                    }
-                    boolean approve = Boolean.parseBoolean(approveRaw);
+                    if (approveRaw == null) throw new InvalidInputException("Field 'approve' (true or false) is required.");
                     OrganiserApplication reviewed = app.reviewOrganiserApplication(
-                            admin, appId, approve, JsonUtil.getField(body, "adminNotes")
-                    );
-                    sendOk(ex, 200, reviewed.toJson());
+                            admin, appId, Boolean.parseBoolean(approveRaw), JsonUtil.getField(body, "adminNotes"));
+                    sendOk(ex, 200, FrontendDtoMapper.toApplicationJson(reviewed, app));
                     return;
                 }
             }
+        }
+        if ("GET".equals(method) && "/api/admin/events".equals(path)) {
+            requireAdmin(token);
+            Event[] all = app.getEventManager().getAllEvents();
+            sendOk(ex, 200, eventsToJsonArray(all));
+            return;
         }
         if (path.startsWith("/api/admin/events/")) {
             String remainder = path.substring("/api/admin/events/".length());
@@ -586,13 +712,24 @@ public class HttpApiServer {
                 if ("resolve-flags".equals(action) && "POST".equals(method)) {
                     KeyValuePair[] body = readJsonBody(ex);
                     String restoreRaw = JsonUtil.getField(body, "restorePublished");
-                    if (restoreRaw == null) {
-                        throw new InvalidInputException("Field 'restorePublished' (true or false) is required.");
-                    }
+                    if (restoreRaw == null) throw new InvalidInputException("Field 'restorePublished' is required.");
                     Event resolved = app.resolveEventFlags(
-                            admin, eventId, Boolean.parseBoolean(restoreRaw), JsonUtil.getField(body, "adminNote")
-                    );
-                    sendOk(ex, 200, resolved.toJson());
+                            admin, eventId, Boolean.parseBoolean(restoreRaw), JsonUtil.getField(body, "adminNote"));
+                    sendOk(ex, 200, FrontendDtoMapper.toEventJson(resolved));
+                    return;
+                }
+                if ("visibility".equals(action) && "PATCH".equals(method)) {
+                    KeyValuePair[] body = readJsonBody(ex);
+                    boolean hidden = Boolean.parseBoolean(JsonUtil.getField(body, "hidden"));
+                    Event updated = app.updateEvent(admin, eventId, null, null, null, null, null, null, null,
+                            null, null, null, null, null, hidden ? Event.STATUS_UNDER_REVIEW : Event.STATUS_PUBLISHED);
+                    sendOk(ex, 200, FrontendDtoMapper.toEventJson(updated));
+                    return;
+                }
+                if ("cancel".equals(action) && "POST".equals(method)) {
+                    Event updated = app.updateEvent(admin, eventId, null, null, null, null, null, null, null,
+                            null, null, null, null, null, Event.STATUS_CANCELLED);
+                    sendOk(ex, 200, FrontendDtoMapper.toEventJson(updated));
                     return;
                 }
             }
@@ -600,7 +737,7 @@ public class HttpApiServer {
         if ("GET".equals(method) && "/api/admin/users".equals(path)) {
             requireAdmin(token);
             User[] all = app.getUserManager().getAllUsers();
-            sendOk(ex, 200, "{\"count\":" + all.length + ",\"users\":" + usersToJsonArray(all) + "}");
+            sendOk(ex, 200, usersToJsonArray(all));
             return;
         }
         if (path.startsWith("/api/admin/users/")) {
@@ -612,17 +749,35 @@ public class HttpApiServer {
                 String action = parts[1];
                 if ("revoke-verification".equals(action) && "POST".equals(method)) {
                     StudentUser downgraded = app.revokeUserVerification(admin, targetUserId);
-                    sendOk(ex, 200, downgraded.toJson());
+                    sendOk(ex, 200, FrontendDtoMapper.toUserJson(downgraded));
                     return;
+                }
+                if ("suspend".equals(action) && "POST".equals(method)) {
+                    User updated = app.setUserActive(admin, targetUserId, false);
+                    sendOk(ex, 200, FrontendDtoMapper.toUserJson(updated));
+                    return;
+                }
+                if ("reactivate".equals(action) && "POST".equals(method)) {
+                    User updated = app.setUserActive(admin, targetUserId, true);
+                    sendOk(ex, 200, FrontendDtoMapper.toUserJson(updated));
+                    return;
+                }
+                if ("role".equals(action) && "PATCH".equals(method)) {
+                    KeyValuePair[] body = readJsonBody(ex);
+                    String nextRole = JsonUtil.getField(body, "role");
+                    if ("STUDENT".equalsIgnoreCase(nextRole)) {
+                        StudentUser downgraded = app.revokeUserVerification(admin, targetUserId);
+                        sendOk(ex, 200, FrontendDtoMapper.toUserJson(downgraded));
+                        return;
+                    }
+                    throw new InvalidInputException("Organiser roles must be granted by approving an organiser application.");
                 }
                 if ("status".equals(action) && ("PATCH".equals(method) || "PUT".equals(method))) {
                     KeyValuePair[] body = readJsonBody(ex);
                     String activeRaw = JsonUtil.getField(body, "active");
-                    if (activeRaw == null) {
-                        throw new InvalidInputException("Field 'active' (true or false) is required.");
-                    }
+                    if (activeRaw == null) throw new InvalidInputException("Field 'active' is required.");
                     User updated = app.setUserActive(admin, targetUserId, Boolean.parseBoolean(activeRaw));
-                    sendOk(ex, 200, updated.toJson());
+                    sendOk(ex, 200, FrontendDtoMapper.toUserJson(updated));
                     return;
                 }
             }
@@ -642,6 +797,73 @@ public class HttpApiServer {
         throw new EntityNotFoundException("Endpoint not found: " + method + " " + path);
     }
 
+    // --- Flexible Payload Adapters (Accept both React ISO fields & Stage-2 fields) ---
+
+    private Event createEventFromFlexibleBody(User host, KeyValuePair[] body) throws Exception {
+        String eventDate = extractDatePart(JsonUtil.getField(body, "eventDate"), JsonUtil.getField(body, "startDateTime"));
+        String startTime = extractTimePart(JsonUtil.getField(body, "startTime"), JsonUtil.getField(body, "startDateTime"), "09:00");
+        String endTime = extractTimePart(JsonUtil.getField(body, "endTime"), JsonUtil.getField(body, "endDateTime"), "11:00");
+        String deadline = extractDatePart(JsonUtil.getField(body, "registrationDeadline"), eventDate);
+        int capacity = ValidationUtil.parsePositiveInt(JsonUtil.getField(body, "capacity"), "Capacity", 1, 10000);
+
+        return app.createEvent(
+                host,
+                JsonUtil.getField(body, "title"),
+                JsonUtil.getField(body, "description"),
+                JsonUtil.getField(body, "category"),
+                JsonUtil.getField(body, "communityIntent"),
+                JsonUtil.getField(body, "eventTier"),
+                eventDate, startTime, endTime,
+                JsonUtil.getField(body, "venue"),
+                JsonUtil.getField(body, "targetAudience"),
+                deadline,
+                JsonUtil.getField(body, "registrationInfo"),
+                capacity
+        );
+    }
+
+    private Event updateEventFromFlexibleBody(User actor, String eventId, KeyValuePair[] body) throws Exception {
+        String capRaw = JsonUtil.getField(body, "capacity");
+        Integer capObj = (capRaw == null || capRaw.trim().isEmpty())
+                ? null : Integer.valueOf(ValidationUtil.parsePositiveInt(capRaw, "Capacity", 1, 10000));
+        String eventDate = extractDatePart(JsonUtil.getField(body, "eventDate"), JsonUtil.getField(body, "startDateTime"));
+        String startTime = extractTimePart(JsonUtil.getField(body, "startTime"), JsonUtil.getField(body, "startDateTime"), null);
+        String endTime = extractTimePart(JsonUtil.getField(body, "endTime"), JsonUtil.getField(body, "endDateTime"), null);
+        String deadline = extractDatePart(JsonUtil.getField(body, "registrationDeadline"), null);
+
+        return app.updateEvent(
+                actor, eventId,
+                JsonUtil.getField(body, "title"),
+                JsonUtil.getField(body, "description"),
+                JsonUtil.getField(body, "category"),
+                JsonUtil.getField(body, "communityIntent"),
+                eventDate, startTime, endTime,
+                JsonUtil.getField(body, "venue"),
+                JsonUtil.getField(body, "targetAudience"),
+                deadline,
+                JsonUtil.getField(body, "registrationInfo"),
+                capObj,
+                JsonUtil.getField(body, "status")
+        );
+    }
+
+    private OrganiserApplication createApplicationFromFlexibleBody(User applicant, KeyValuePair[] body) throws Exception {
+        String orgName = JsonUtil.getField(body, "organisationName");
+        String role = firstNonEmpty(
+                JsonUtil.getField(body, "roleInOrganisation"),
+                firstNonEmpty(JsonUtil.getField(body, "positionTitle"), JsonUtil.getField(body, "position"))
+        );
+        if (role == null || role.isEmpty()) role = "Committee Member";
+        String ref = firstNonEmpty(JsonUtil.getField(body, "verificationCodeRef"), JsonUtil.getField(body, "documentName"));
+        String track = firstNonEmpty(JsonUtil.getField(body, "pastTrackRecord"), JsonUtil.getField(body, "supportingInfo"));
+        String proof = firstNonEmpty(JsonUtil.getField(body, "proofLink"), JsonUtil.getField(body, "supportingDocumentUrl"));
+        String stmt = firstNonEmpty(
+                JsonUtil.getField(body, "statement"),
+                firstNonEmpty(JsonUtil.getField(body, "reason"), JsonUtil.getField(body, "purpose"))
+        );
+        return app.applyForVerification(applicant, orgName, role, ref, track, proof, stmt);
+    }
+
     private User requireAdmin(String token) throws Exception {
         User user = app.requireAuthenticatedUser(token);
         if (!user.canReviewApplications()) {
@@ -650,13 +872,13 @@ public class HttpApiServer {
         return user;
     }
 
-    // --- JSON Array Serialization Helpers ---
+    // --- JSON Array Serializers ---
 
     private String eventsToJsonArray(Event[] list) {
         StringBuilder sb = new StringBuilder("[");
         for (int i = 0; i < list.length; i++) {
             if (i > 0) sb.append(',');
-            sb.append(list[i].toJson());
+            sb.append(FrontendDtoMapper.toEventJson(list[i]));
         }
         sb.append(']');
         return sb.toString();
@@ -666,7 +888,7 @@ public class HttpApiServer {
         StringBuilder sb = new StringBuilder("[");
         for (int i = 0; i < list.length; i++) {
             if (i > 0) sb.append(',');
-            sb.append(list[i].toJson());
+            sb.append(FrontendDtoMapper.toUserJson(list[i]));
         }
         sb.append(']');
         return sb.toString();
@@ -676,7 +898,7 @@ public class HttpApiServer {
         StringBuilder sb = new StringBuilder("[");
         for (int i = 0; i < list.length; i++) {
             if (i > 0) sb.append(',');
-            sb.append(list[i].toJson());
+            sb.append(FrontendDtoMapper.toRegistrationJson(list[i], app));
         }
         sb.append(']');
         return sb.toString();
@@ -707,8 +929,8 @@ public class HttpApiServer {
         for (int i = 0; i < regs.length; i++) {
             if (i > 0) sb.append(',');
             Event ev = app.getEventManager().findById(regs[i].getEventId());
-            sb.append("{\"registration\":").append(regs[i].toJson())
-              .append(",\"event\":").append(ev == null ? "null" : ev.toJson())
+            sb.append("{\"registration\":").append(FrontendDtoMapper.toRegistrationJson(regs[i], app))
+              .append(",\"event\":").append(ev == null ? "null" : FrontendDtoMapper.toEventJson(ev))
               .append('}');
         }
         sb.append(']');
@@ -721,11 +943,30 @@ public class HttpApiServer {
             if (i > 0) sb.append(',');
             Event ev = app.getEventManager().findById(favs[i].getEventId());
             sb.append("{\"favourite\":").append(favs[i].toJson())
-              .append(",\"event\":").append(ev == null ? "null" : ev.toJson())
+              .append(",\"event\":").append(ev == null ? "null" : FrontendDtoMapper.toEventJson(ev))
               .append('}');
         }
         sb.append(']');
         return sb.toString();
+    }
+
+    private Event[] resolveEventsFromFavourites(Favourite[] favs) {
+        Event[] temp = new Event[favs.length];
+        int count = 0;
+        for (int i = 0; i < favs.length; i++) {
+            Event ev = app.getEventManager().findById(favs[i].getEventId());
+            if (ev != null) temp[count++] = ev;
+        }
+        Event[] exact = new Event[count];
+        for (int i = 0; i < count; i++) exact[i] = temp[i];
+        return exact;
+    }
+
+    private String favouriteIdsJson(String userId) {
+        Favourite[] favs = app.getFavouriteManager().getFavouritesByUser(userId);
+        String[] ids = new String[favs.length];
+        for (int i = 0; i < favs.length; i++) ids[i] = favs[i].getEventId();
+        return JsonUtil.toJsonStringArray(ids);
     }
 
     private String enrichedWaitlistJson(WaitlistEntry[] entries) {
@@ -735,7 +976,7 @@ public class HttpApiServer {
             int pos = app.getWaitlistManager().getPosition(entries[i].getUserId(), entries[i].getEventId());
             Event ev = app.getEventManager().findById(entries[i].getEventId());
             sb.append("{\"waitlist\":").append(entries[i].toJson(pos))
-              .append(",\"event\":").append(ev == null ? "null" : ev.toJson())
+              .append(",\"event\":").append(ev == null ? "null" : FrontendDtoMapper.toEventJson(ev))
               .append('}');
         }
         sb.append(']');
@@ -746,7 +987,7 @@ public class HttpApiServer {
         StringBuilder sb = new StringBuilder("[");
         for (int i = 0; i < apps.length; i++) {
             if (i > 0) sb.append(',');
-            sb.append(apps[i].toJson());
+            sb.append(FrontendDtoMapper.toApplicationJson(apps[i], app));
         }
         sb.append(']');
         return sb.toString();
@@ -768,7 +1009,20 @@ public class HttpApiServer {
         return sb.toString();
     }
 
-    // --- HTTP & Security Helpers ---
+    private String buildGuestRecItemsJson(Event[] top) {
+        StringBuilder sb = new StringBuilder("[");
+        int limit = Math.min(3, top.length);
+        for (int i = 0; i < limit; i++) {
+            if (i > 0) sb.append(',');
+            sb.append("{\"event\":").append(FrontendDtoMapper.toEventJson(top[i]))
+              .append(",\"reason\":").append(JsonUtil.quote("Featured Universiti Malaya campus activity."))
+              .append(",\"isAiPick\":false}");
+        }
+        sb.append(']');
+        return sb.toString();
+    }
+
+    // --- HTTP, Envelope & Parsing Helpers ---
 
     private void addSecurityHeaders(HttpExchange ex) {
         ex.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
@@ -785,12 +1039,22 @@ public class HttpApiServer {
         ex.getResponseHeaders().set("Content-Type", "application/json; charset=UTF-8");
     }
 
+    /**
+     * Dual-compatible success envelope: satisfies React apiClient.ts (`success: true`)
+     * AND Stage-2 playground/tests (`ok: true`).
+     */
     private void sendOk(HttpExchange ex, int status, String dataJson) throws IOException {
-        writeJson(ex, status, "{\"ok\":true,\"data\":" + dataJson + "}");
+        writeJson(ex, status, "{\"success\":true,\"ok\":true,\"data\":" + dataJson + "}");
     }
 
+    /**
+     * Dual-compatible error envelope: satisfies React ApiErrorPayload (`success: false, errorCode, message`)
+     * AND Stage-2 clients (`ok: false, error: { code, message }`).
+     */
     private void sendError(HttpExchange ex, int status, String code, String message) throws IOException {
-        writeJson(ex, status, "{\"ok\":false,\"error\":{\"code\":" + JsonUtil.quote(code)
+        writeJson(ex, status, "{\"success\":false,\"ok\":false,\"errorCode\":" + JsonUtil.quote(code)
+                + ",\"message\":" + JsonUtil.quote(message)
+                + ",\"error\":{\"code\":" + JsonUtil.quote(code)
                 + ",\"message\":" + JsonUtil.quote(message) + "}}");
     }
 
@@ -823,8 +1087,7 @@ public class HttpApiServer {
         InputStream in = ex.getRequestBody();
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         byte[] buf = new byte[4096];
-        int total = 0;
-        int read;
+        int total = 0, read;
         while ((read = in.read(buf)) != -1) {
             total += read;
             if (total > MAX_BODY_BYTES) {
@@ -832,8 +1095,7 @@ public class HttpApiServer {
             }
             out.write(buf, 0, read);
         }
-        String raw = new String(out.toByteArray(), StandardCharsets.UTF_8);
-        return JsonUtil.parseFlatObject(raw);
+        return JsonUtil.parseFlatObject(new String(out.toByteArray(), StandardCharsets.UTF_8));
     }
 
     private String extractBearerToken(HttpExchange ex) {
@@ -855,9 +1117,7 @@ public class HttpApiServer {
     private String[] splitPath(String segment) {
         if (segment == null || segment.isEmpty()) return new String[0];
         int count = 1;
-        for (int i = 0; i < segment.length(); i++) {
-            if (segment.charAt(i) == '/') count++;
-        }
+        for (int i = 0; i < segment.length(); i++) if (segment.charAt(i) == '/') count++;
         String[] parts = new String[count];
         int idx = 0, start = 0;
         for (int i = 0; i < segment.length(); i++) {
@@ -873,12 +1133,9 @@ public class HttpApiServer {
     private KeyValuePair[] parseQuery(String rawQuery) {
         if (rawQuery == null || rawQuery.isEmpty()) return new KeyValuePair[0];
         int count = 1;
-        for (int i = 0; i < rawQuery.length(); i++) {
-            if (rawQuery.charAt(i) == '&') count++;
-        }
+        for (int i = 0; i < rawQuery.length(); i++) if (rawQuery.charAt(i) == '&') count++;
         KeyValuePair[] temp = new KeyValuePair[count];
-        int outCount = 0;
-        int start = 0;
+        int outCount = 0, start = 0;
         for (int i = 0; i <= rawQuery.length(); i++) {
             if (i == rawQuery.length() || rawQuery.charAt(i) == '&') {
                 String pair = rawQuery.substring(start, i);
@@ -895,23 +1152,65 @@ public class HttpApiServer {
         return exact;
     }
 
+    private String mapSortParam(String sortBy) {
+        if (sortBy == null) return "priority";
+        if ("soonest".equalsIgnoreCase(sortBy)) return "date";
+        if ("recently-added".equalsIgnoreCase(sortBy)) return "recent";
+        if ("most-popular".equalsIgnoreCase(sortBy)) return "popular";
+        if ("recommended".equalsIgnoreCase(sortBy)) return "priority";
+        return sortBy;
+    }
+
+    private String extractDatePart(String explicitDate, String isoDateTime) {
+        String raw = firstNonEmpty(explicitDate, isoDateTime);
+        if (raw == null || raw.length() < 10) return raw;
+        return raw.substring(0, 10);
+    }
+
+    private String extractTimePart(String explicitTime, String isoDateTime, String fallback) {
+        if (explicitTime != null && !explicitTime.trim().isEmpty()) return explicitTime.trim();
+        if (isoDateTime != null) {
+            int tIdx = isoDateTime.indexOf('T');
+            if (tIdx >= 0 && isoDateTime.length() >= tIdx + 6) {
+                return isoDateTime.substring(tIdx + 1, tIdx + 6);
+            }
+        }
+        return fallback;
+    }
+
+    private String normalizeInterestsField(String raw) {
+        if (raw == null) return "";
+        String t = raw.trim();
+        if (t.startsWith("[") && t.endsWith("]")) {
+            t = t.substring(1, t.length() - 1).replace("\"", "");
+        }
+        return t;
+    }
+
+    private boolean bodyHasField(KeyValuePair[] body, String key) {
+        for (int i = 0; i < body.length; i++) {
+            if (body[i] != null && key.equals(body[i].getKey())) return true;
+        }
+        return false;
+    }
+
+    private String firstNonEmpty(String a, String b) {
+        if (a != null && !a.trim().isEmpty()) return a.trim();
+        if (b != null && !b.trim().isEmpty()) return b.trim();
+        return null;
+    }
+
     private int parseIntOrDefault(String raw, int def, int min, int max) {
         if (raw == null || raw.trim().isEmpty()) return def;
         try {
             int v = Integer.parseInt(raw.trim());
-            if (v < min) return min;
-            if (v > max) return max;
-            return v;
+            return v < min ? min : (v > max ? max : v);
         } catch (NumberFormatException e) {
             return def;
         }
     }
 
     private String urlDecode(String s) {
-        try {
-            return URLDecoder.decode(s, "UTF-8");
-        } catch (Exception e) {
-            return s;
-        }
+        try { return URLDecoder.decode(s, "UTF-8"); } catch (Exception e) { return s; }
     }
 }

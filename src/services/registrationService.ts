@@ -314,6 +314,9 @@ export const registrationService = {
   },
 
   async getRegistrationsByEventId(eventId: string): Promise<Registration[]> {
+    if (!USE_MOCK_API) {
+      return apiRequest<Registration[]>(`/organiser/events/${eventId}/registrations`);
+    }
     const stored = ensureSeededMockRegistrations()
       .filter((r) => r.eventId === eventId)
       .sort(
@@ -323,6 +326,16 @@ export const registrationService = {
   },
 
   async getRegistrationsForEvents(eventIds: string[]): Promise<Registration[]> {
+    if (!USE_MOCK_API) {
+      const lists = await Promise.all(
+        eventIds.map((id) =>
+          apiRequest<Registration[]>(`/organiser/events/${id}/registrations`).catch(() => [])
+        )
+      );
+      return lists
+        .flat()
+        .sort((a, b) => new Date(b.registeredAt).getTime() - new Date(a.registeredAt).getTime());
+    }
     const idSet = new Set(eventIds);
     const stored = ensureSeededMockRegistrations()
       .filter((r) => idSet.has(r.eventId))
