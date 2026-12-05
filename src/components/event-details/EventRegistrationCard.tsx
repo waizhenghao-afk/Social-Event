@@ -263,7 +263,7 @@ export const EventRegistrationCard: React.FC<EventRegistrationCardProps> = ({
               </button>
 
               <Link
-                to="/registrations"
+                to="/my-registrations"
                 className="block text-center text-xs font-semibold text-[#15803D] underline-offset-4 hover:underline dark:text-[#34D399]"
               >
                 View in My Registrations
@@ -291,7 +291,7 @@ export const EventRegistrationCard: React.FC<EventRegistrationCardProps> = ({
               </button>
 
               <Link
-                to="/registrations"
+                to="/my-registrations"
                 className="block text-center text-xs font-semibold text-[#15803D] underline-offset-4 hover:underline dark:text-[#34D399]"
               >
                 Manage in My Registrations
@@ -372,3 +372,4 @@ export const EventRegistrationCard: React.FC<EventRegistrationCardProps> = ({
     </aside>
   );
 };
+
