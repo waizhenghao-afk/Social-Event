@@ -1,6 +1,15 @@
-# Secrets - NEVER commit real API keys
+# Secrets - NEVER commit real API keys or env files
 config.txt
 backend/config.txt
+.env
+.env.*
+!.env.example
+
+# Node / Vite frontend
+node_modules
+dist
+dist-ssr
+*.local
 
 # Compiled Java output
 out/

@@ -1,0 +1,616 @@
+﻿@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    /* Core Surfaces & Typography — Light Mode */
+    --bg-canvas: #FAF9F6;
+    --bg-surface: #FFFFFF;
+    --bg-surface-secondary: #F0F1F0;
+    --text-primary: #1D1D1F;
+    --text-secondary: #6E6E73;
+    --border-subtle: #E5E5EA;
+
+    /* Natural Green Identity — Light Mode */
+    --brand-green: #15803D;
+    --brand-green-dark: #1B4332;
+    --brand-sage: #E3ECE6;
+    --brand-highlight: #15803D;
+    --globe-cyan: #0EA5E9;
+
+    /* Silver Titanium Material Tokens — Light Mode (Satin Aluminium & Brushed Silver) */
+    --titanium-grad-start: #FAFBFD;
+    --titanium-grad-mid: #F1F3F6;
+    --titanium-grad-end: #E6E9EE;
+    --titanium-well-start: #F3F5F8;
+    --titanium-well-end: #E2E6EC;
+    --titanium-border: #D2D8E0;
+    --titanium-specular: rgba(255, 255, 255, 0.94);
+    --titanium-sheen: rgba(255, 255, 255, 0.55);
+
+    /* Apple Liquid Glass Tokens — Light Mode */
+    --glass-bg: rgba(255, 255, 255, 0.78);
+    --glass-popover-bg: rgba(252, 253, 255, 0.88);
+    --glass-border: rgba(206, 213, 222, 0.88);
+    --glass-specular: rgba(255, 255, 255, 0.92);
+
+    /* Floating Satin Aluminium × Liquid Glass Capsule — Light Mode */
+    --capsule-bg-top: rgba(251, 252, 254, 0.78);
+    --capsule-bg-mid: rgba(243, 245, 248, 0.72);
+    --capsule-bg-bottom: rgba(235, 239, 244, 0.7);
+    --capsule-scrolled-top: rgba(252, 253, 255, 0.9);
+    --capsule-scrolled-mid: rgba(244, 246, 249, 0.86);
+    --capsule-scrolled-bottom: rgba(237, 240, 245, 0.84);
+    --capsule-pill-start: #FFFFFF;
+    --capsule-pill-end: #EAEFF4;
+    --capsule-pill-border: rgba(196, 204, 216, 0.92);
+
+    /* Navigation & Interactive States — Light Mode */
+    --nav-hover: rgba(29, 29, 31, 0.048);
+    --nav-active: #E3ECE6;
+    --nav-active-ink: #15803D;
+  }
+
+  .dark {
+    /* Core Surfaces & Typography — Dark Mode */
+    --bg-canvas: #0B0D10;
+    --bg-surface: #151921;
+    --bg-surface-secondary: #1C222D;
+    --text-primary: #F5F5F7;
+    --text-secondary: #9CA3AF;
+    --border-subtle: #272E3B;
+
+    /* Natural Green Identity — Dark Mode */
+    --brand-green: #10B981;
+    --brand-green-dark: #064E3B;
+    --brand-sage: rgba(16, 185, 129, 0.14);
+    --brand-highlight: #34D399;
+    --globe-cyan: #38BDF8;
+
+    /* Graphite Titanium Material Tokens — Dark Mode (Brushed Graphite & Dark Titanium) */
+    --titanium-grad-start: #23262E;
+    --titanium-grad-mid: #1A1C23;
+    --titanium-grad-end: #13151A;
+    --titanium-well-start: #282C35;
+    --titanium-well-end: #1B1E25;
+    --titanium-border: #363B46;
+    --titanium-specular: rgba(255, 255, 255, 0.12);
+    --titanium-sheen: rgba(255, 255, 255, 0.055);
+
+    /* Smoked Liquid Glass Tokens — Dark Mode */
+    --glass-bg: rgba(20, 22, 27, 0.84);
+    --glass-popover-bg: rgba(22, 24, 30, 0.93);
+    --glass-border: rgba(138, 146, 160, 0.22);
+    --glass-specular: rgba(255, 255, 255, 0.12);
+
+    /* Floating Graphite Titanium × Smoked Glass Capsule — Dark Mode */
+    --capsule-bg-top: rgba(32, 35, 42, 0.84);
+    --capsule-bg-mid: rgba(23, 25, 31, 0.82);
+    --capsule-bg-bottom: rgba(17, 19, 24, 0.8);
+    --capsule-scrolled-top: rgba(34, 37, 45, 0.93);
+    --capsule-scrolled-mid: rgba(24, 26, 32, 0.91);
+    --capsule-scrolled-bottom: rgba(18, 20, 25, 0.89);
+    --capsule-pill-start: #2C303A;
+    --capsule-pill-end: #1F222A;
+    --capsule-pill-border: rgba(148, 156, 172, 0.28);
+
+    /* Navigation & Interactive States — Dark Mode */
+    --nav-hover: rgba(255, 255, 255, 0.055);
+    --nav-active: rgba(16, 185, 129, 0.14);
+    --nav-active-ink: #34D399;
+  }
+
+  html {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    scroll-behavior: smooth;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  }
+
+  body {
+    margin: 0;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    transition: background-color 220ms ease, color 220ms ease;
+  }
+}
+
+@layer components {
+  /* 1. Silver Titanium Surface */
+  .surface-titanium {
+    position: relative;
+    background: linear-gradient(
+      155deg,
+      var(--titanium-grad-start) 0%,
+      var(--titanium-grad-mid) 54%,
+      var(--titanium-grad-end) 100%
+    );
+    border: 1px solid var(--titanium-border);
+    box-shadow:
+      inset 0 1px 0 var(--titanium-specular),
+      0 8px 24px -10px rgba(15, 23, 42, 0.12);
+  }
+
+  .dark .surface-titanium {
+    box-shadow:
+      inset 0 1px 0 var(--titanium-specular),
+      0 12px 30px -10px rgba(0, 0, 0, 0.62);
+  }
+
+  .surface-titanium-interactive {
+    overflow: hidden;
+  }
+
+  .surface-titanium-interactive::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(
+      115deg,
+      transparent 20%,
+      var(--titanium-sheen) 48%,
+      transparent 76%
+    );
+    opacity: 0;
+    transform: translateX(-18%);
+    transition: opacity 240ms ease, transform 380ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .surface-titanium-interactive:hover::before,
+  .group:hover .surface-titanium-interactive::before {
+    opacity: 1;
+    transform: translateX(18%);
+  }
+
+  .surface-titanium-well {
+    background: linear-gradient(
+      145deg,
+      var(--titanium-well-start) 0%,
+      var(--titanium-well-end) 100%
+    );
+    border: 1px solid var(--titanium-border);
+    box-shadow: inset 0 1px 0 var(--titanium-specular);
+  }
+
+  /* 2. Matte Surface */
+  .surface-matte {
+    background-color: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    box-shadow: 0 4px 18px -6px rgba(15, 23, 42, 0.06);
+  }
+
+  .dark .surface-matte {
+    box-shadow: 0 8px 24px -6px rgba(0, 0, 0, 0.42);
+  }
+
+  /* 3. Apple Liquid Glass */
+  .liquid-glass {
+    background: var(--glass-bg);
+    backdrop-filter: blur(18px) saturate(165%);
+    -webkit-backdrop-filter: blur(18px) saturate(165%);
+    border: 1px solid var(--glass-border);
+    box-shadow:
+      inset 0 1px 0 var(--glass-specular),
+      0 8px 28px -8px rgba(15, 23, 42, 0.1);
+  }
+
+  .dark .liquid-glass {
+    box-shadow:
+      inset 0 1px 0 var(--glass-specular),
+      0 14px 34px -8px rgba(0, 0, 0, 0.58);
+  }
+
+  .liquid-glass-popover {
+    background: var(--glass-popover-bg);
+    backdrop-filter: blur(22px) saturate(180%);
+    -webkit-backdrop-filter: blur(22px) saturate(180%);
+    border: 1px solid var(--glass-border);
+    box-shadow:
+      inset 0 1px 0 var(--glass-specular),
+      0 18px 40px -12px rgba(15, 23, 42, 0.16);
+  }
+
+  .dark .liquid-glass-popover {
+    box-shadow:
+      inset 0 1px 0 var(--glass-specular),
+      0 22px 48px -12px rgba(0, 0, 0, 0.72);
+  }
+
+  /* 4. Floating Silver Titanium × Liquid Glass Navigation Capsule */
+  .nav-capsule {
+    background: linear-gradient(
+      180deg,
+      var(--capsule-bg-top) 0%,
+      var(--capsule-bg-mid) 52%,
+      var(--capsule-bg-bottom) 100%
+    );
+    backdrop-filter: blur(18px) saturate(170%);
+    -webkit-backdrop-filter: blur(18px) saturate(170%);
+    border: 1px solid var(--glass-border);
+    box-shadow:
+      inset 0 1px 0 var(--glass-specular),
+      inset 0 -1px 0 rgba(15, 23, 42, 0.05),
+      0 12px 32px -10px rgba(15, 23, 42, 0.14),
+      0 2px 6px -1px rgba(15, 23, 42, 0.05);
+  }
+
+  .dark .nav-capsule {
+    box-shadow:
+      inset 0 1px 0 var(--glass-specular),
+      inset 0 -1px 0 rgba(0, 0, 0, 0.52),
+      0 18px 42px -10px rgba(0, 0, 0, 0.72),
+      0 2px 8px -1px rgba(0, 0, 0, 0.48);
+  }
+
+  .nav-capsule-scrolled {
+    background: linear-gradient(
+      180deg,
+      var(--capsule-scrolled-top) 0%,
+      var(--capsule-scrolled-mid) 52%,
+      var(--capsule-scrolled-bottom) 100%
+    );
+    backdrop-filter: blur(24px) saturate(185%);
+    -webkit-backdrop-filter: blur(24px) saturate(185%);
+    box-shadow:
+      inset 0 1px 0 var(--glass-specular),
+      inset 0 -1px 0 rgba(15, 23, 42, 0.07),
+      0 16px 40px -10px rgba(15, 23, 42, 0.18),
+      0 4px 12px -2px rgba(15, 23, 42, 0.07);
+  }
+
+  .dark .nav-capsule-scrolled {
+    box-shadow:
+      inset 0 1px 0 var(--glass-specular),
+      inset 0 -1px 0 rgba(0, 0, 0, 0.58),
+      0 22px 48px -10px rgba(0, 0, 0, 0.8),
+      0 4px 14px -2px rgba(0, 0, 0, 0.55);
+  }
+
+  /* Recessed Titanium-Glass Active Navigation Pill */
+  .nav-pill-active {
+    background: linear-gradient(
+      180deg,
+      var(--capsule-pill-start) 0%,
+      var(--capsule-pill-end) 100%
+    );
+    border: 1px solid var(--capsule-pill-border);
+    box-shadow:
+      inset 0 1px 0 var(--titanium-specular),
+      0 1px 3px rgba(15, 23, 42, 0.07);
+  }
+
+  .dark .nav-pill-active {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.11),
+      0 2px 8px rgba(0, 0, 0, 0.48);
+  }
+
+  /* 5. Frosted Search Bar & Titanium Form Inputs */
+  .input-frosted-search {
+    background: var(--glass-bg);
+    backdrop-filter: blur(14px) saturate(150%);
+    -webkit-backdrop-filter: blur(14px) saturate(150%);
+    border: 1px solid var(--titanium-border);
+    box-shadow: inset 0 1px 0 var(--titanium-specular);
+    color: var(--text-primary);
+    transition: border-color 200ms ease, box-shadow 200ms ease, background-color 200ms ease;
+  }
+
+  .input-frosted-search:focus {
+    outline: none;
+    border-color: var(--brand-green);
+    box-shadow:
+      inset 0 1px 0 var(--titanium-specular),
+      0 0 0 3px rgba(21, 128, 61, 0.14);
+  }
+
+  .dark .input-frosted-search:focus {
+    border-color: rgba(52, 211, 153, 0.48);
+    box-shadow:
+      inset 0 1px 0 var(--titanium-specular),
+      0 0 0 2px rgba(16, 185, 129, 0.12);
+  }
+
+  .input-titanium {
+    background-color: var(--bg-surface);
+    border: 1px solid var(--titanium-border);
+    color: var(--text-primary);
+    transition: border-color 200ms ease, box-shadow 200ms ease;
+  }
+
+  .input-titanium:focus {
+    outline: none;
+    border-color: var(--brand-green);
+    box-shadow: 0 0 0 3px rgba(21, 128, 61, 0.14);
+  }
+
+  .dark .input-titanium:focus {
+    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.18);
+  }
+
+  /* 6. Discover Search Bar — Luxury Titanium × Liquid Glass with Specular Light-Sweep */
+  .search-bar-rim {
+    background: linear-gradient(135deg, #CED6E3 0%, #F7F9FC 48%, #C3CCD9 100%);
+    box-shadow:
+      0 10px 28px -6px rgba(15, 23, 42, 0.075),
+      0 2px 6px -1px rgba(15, 23, 42, 0.045);
+    transition: background 240ms ease, box-shadow 240ms ease;
+  }
+
+  .search-bar-rim:hover {
+    background: linear-gradient(135deg, #C2CBD9 0%, #FFFFFF 50%, #B8C2D1 100%);
+    box-shadow:
+      0 14px 34px -6px rgba(15, 23, 42, 0.095),
+      0 3px 8px -1px rgba(15, 23, 42, 0.055);
+  }
+
+  .search-bar-rim:focus-within {
+    background: linear-gradient(
+      135deg,
+      rgba(21, 128, 61, 0.5) 0%,
+      #D6E4DD 46%,
+      rgba(21, 128, 61, 0.3) 100%
+    );
+    box-shadow:
+      0 14px 36px -6px rgba(15, 23, 42, 0.09),
+      0 0 0 3px rgba(21, 128, 61, 0.11);
+  }
+
+  .dark .search-bar-rim {
+    background: linear-gradient(135deg, #3F4552 0%, #2A2F39 48%, #1C1F26 100%);
+    box-shadow:
+      0 16px 38px -6px rgba(0, 0, 0, 0.62),
+      0 3px 8px -1px rgba(0, 0, 0, 0.42);
+  }
+
+  .dark .search-bar-rim:hover {
+    background: linear-gradient(135deg, #4B5261 0%, #323844 50%, #21252E 100%);
+    box-shadow:
+      0 18px 42px -6px rgba(0, 0, 0, 0.68),
+      0 4px 10px -1px rgba(0, 0, 0, 0.48);
+  }
+
+  .dark .search-bar-rim:focus-within {
+    background: linear-gradient(
+      135deg,
+      rgba(52, 211, 153, 0.44) 0%,
+      #2A3936 46%,
+      rgba(52, 211, 153, 0.22) 100%
+    );
+    box-shadow:
+      0 18px 44px -6px rgba(0, 0, 0, 0.72),
+      0 0 0 3px rgba(16, 185, 129, 0.13);
+  }
+
+  .search-bar-surface {
+    position: relative;
+    overflow: hidden;
+    background: linear-gradient(
+      180deg,
+      rgba(244, 246, 250, 0.82) 0%,
+      rgba(234, 238, 245, 0.78) 100%
+    );
+    backdrop-filter: blur(24px) saturate(175%);
+    -webkit-backdrop-filter: blur(24px) saturate(175%);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.96),
+      inset 0 -1px 0 rgba(15, 23, 42, 0.05);
+    transition: background 240ms ease, box-shadow 240ms ease;
+  }
+
+  /* Specular Light-Sweep Across Satin Silver & Liquid Glass Chamber */
+  .search-bar-surface::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    background: linear-gradient(
+      112deg,
+      transparent 12%,
+      rgba(148, 163, 184, 0.14) 30%,
+      rgba(255, 255, 255, 0.96) 46%,
+      rgba(21, 128, 61, 0.075) 58%,
+      transparent 78%
+    );
+    opacity: 0.72;
+    transform: translateX(-24%);
+    transition: opacity 280ms ease, transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  /* Top Specular Glass Refraction Line */
+  .search-bar-surface::after {
+    content: '';
+    position: absolute;
+    left: 16px;
+    right: 16px;
+    top: 0;
+    height: 1px;
+    z-index: 0;
+    pointer-events: none;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(255, 255, 255, 0.98) 50%,
+      transparent 100%
+    );
+  }
+
+  .search-bar-rim:hover .search-bar-surface {
+    background: linear-gradient(
+      180deg,
+      rgba(247, 249, 252, 0.86) 0%,
+      rgba(237, 241, 247, 0.82) 100%
+    );
+  }
+
+  .search-bar-rim:hover .search-bar-surface::before {
+    opacity: 1;
+    transform: translateX(24%);
+  }
+
+  .search-bar-rim:focus-within .search-bar-surface {
+    background: linear-gradient(
+      180deg,
+      rgba(250, 251, 253, 0.9) 0%,
+      rgba(241, 244, 249, 0.87) 100%
+    );
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.98),
+      inset 0 0 0 1px rgba(21, 128, 61, 0.09);
+  }
+
+  .search-bar-rim:focus-within .search-bar-surface::before {
+    opacity: 0.85;
+    transform: translateX(8%);
+  }
+
+  /* Dark Mode Smoked Glass Chamber & Theme-Calibrated Titanium Sheen (Preserved) */
+  .dark .search-bar-surface {
+    background: linear-gradient(
+      180deg,
+      rgba(27, 30, 38, 0.9) 0%,
+      rgba(18, 20, 26, 0.92) 100%
+    );
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.1),
+      inset 0 -1px 0 rgba(0, 0, 0, 0.45);
+  }
+
+  .dark .search-bar-surface::before {
+    background: linear-gradient(
+      112deg,
+      transparent 16%,
+      rgba(255, 255, 255, 0.06) 46%,
+      rgba(52, 211, 153, 0.045) 58%,
+      transparent 80%
+    );
+    opacity: 0.4;
+    transform: translateX(-26%);
+  }
+
+  .dark .search-bar-surface::after {
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(255, 255, 255, 0.18) 50%,
+      transparent 100%
+    );
+  }
+
+  .dark .search-bar-rim:hover .search-bar-surface {
+    background: linear-gradient(
+      180deg,
+      rgba(30, 34, 43, 0.93) 0%,
+      rgba(20, 23, 30, 0.94) 100%
+    );
+  }
+
+  .dark .search-bar-rim:hover .search-bar-surface::before {
+    opacity: 1;
+    transform: translateX(24%);
+  }
+
+  .dark .search-bar-rim:focus-within .search-bar-surface {
+    background: linear-gradient(
+      180deg,
+      rgba(31, 35, 44, 0.95) 0%,
+      rgba(21, 24, 31, 0.96) 100%
+    );
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.12),
+      inset 0 0 0 1px rgba(52, 211, 153, 0.12);
+  }
+
+  .dark .search-bar-rim:focus-within .search-bar-surface::before {
+    opacity: 0.65;
+    transform: translateX(8%);
+  }
+
+  .search-bar-icon-well {
+    border: 1px solid #D3DBE6;
+    background: linear-gradient(155deg, #FFFFFF 0%, #E7ECF3 100%);
+    color: #4B5563;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.96),
+      0 1px 2px rgba(15, 23, 42, 0.05);
+    transition: border-color 200ms ease, background 200ms ease, color 200ms ease, box-shadow 200ms ease;
+  }
+
+  .search-bar-rim:focus-within .search-bar-icon-well {
+    border-color: rgba(21, 128, 61, 0.36);
+    background: linear-gradient(155deg, #FFFFFF 0%, #E4F0E9 100%);
+    color: #15803D;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.98),
+      0 1px 3px rgba(21, 128, 61, 0.12);
+  }
+
+  .dark .search-bar-icon-well {
+    border-color: #343A46;
+    background: linear-gradient(155deg, #282D37 0%, #1B1F26 100%);
+    color: #A1A7B3;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.09),
+      0 1px 3px rgba(0, 0, 0, 0.42);
+  }
+
+  .dark .search-bar-rim:focus-within .search-bar-icon-well {
+    border-color: rgba(52, 211, 153, 0.36);
+    background: linear-gradient(155deg, #212E2A 0%, #16201D 100%);
+    color: #34D399;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.11),
+      0 1px 4px rgba(16, 185, 129, 0.16);
+  }
+
+  .search-bar-clear-btn {
+    border: 1px solid #D3DBE6;
+    background: linear-gradient(155deg, #FFFFFF 0%, #E7ECF3 100%);
+    color: #6E6E73;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.95),
+      0 1px 2px rgba(15, 23, 42, 0.045);
+    transition: border-color 200ms ease, color 200ms ease, background 200ms ease;
+  }
+
+  .search-bar-clear-btn:hover {
+    border-color: #BDC6D4;
+    color: #1D1D1F;
+  }
+
+  .dark .search-bar-clear-btn {
+    border-color: #343A46;
+    background: linear-gradient(155deg, #292E38 0%, #1C2028 100%);
+    color: #A1A7B3;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  }
+
+  .dark .search-bar-clear-btn:hover {
+    border-color: #4A5262;
+    color: #F5F5F7;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .surface-titanium-interactive::before,
+  .search-bar-surface::before {
+    display: none;
+  }
+}
