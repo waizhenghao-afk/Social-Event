@@ -12,11 +12,8 @@ New-Item -ItemType Directory -Force -Path backend\out | Out-Null
 $sources = Get-ChildItem -Path backend\src -Recurse -Filter *.java | ForEach-Object { $_.FullName }
 javac -encoding UTF-8 -d backend\out $sources
 
-# 2. Start the HTTP REST API server (for HTML/CSS/JS or React frontend)
+# 2. Start the HTTP REST API server (also serves Live Playground at http://localhost:8080/)
 java -cp backend\out com.happenu.Main
-
-# (Optional) Start on a custom port
-java -cp backend\out com.happenu.Main --port=9090
 
 # (Optional) Launch the interactive Scanner text menu
 java -cp backend\out com.happenu.Main --console
@@ -25,7 +22,9 @@ java -cp backend\out com.happenu.Main --console
 java -cp backend\out com.happenu.test.BackendSelfTest
 ```
 
-Base URL: **`http://localhost:8080/api`** (CORS enabled for all origins).
+- **API Base URL:** `http://localhost:8080/api` (CORS enabled + security headers + 8-thread concurrent pool)
+- **Live Browser Playground:** Open `http://localhost:8080/` in Chrome after starting the Java server to test every endpoint visually!
+- **Plug-and-Play Frontend Connector:** Import or include `frontend/happenu-api.js` (also served at `http://localhost:8080/happenu-api.js`) so your frontend teammates can call `await HappenU.login(email, pw)`, `await HappenU.getEvents()`, `await HappenU.parseAnnouncement(text)`, etc. without manually crafting `fetch()` URLs or headers!
 
 ---
 
@@ -40,31 +39,30 @@ MODEL=ilmu/nemo-super
 TIMEOUT_MS=15000
 ```
 
-- If `backend/config.txt` is missing or offline, `AIHelper.ask(prompt)` throws `AIServiceException`, and HappenU automatically falls back cleanly without crashing.
-- Append `?strict=true` to any AI endpoint to demonstrate the raw `AIServiceException` (HTTP `503 AI_SERVICE_UNAVAILABLE`) during testing or your video demo.
+- Missing key or offline network triggers `AIServiceException`, handled gracefully with deterministic offline fallbacks while logging every response to `backend/data/ai_log.txt`.
+- Append `?strict=true` to any AI endpoint to demonstrate the raw `AIServiceException` (HTTP `503 AI_SERVICE_UNAVAILABLE`).
 
 ---
 
 ## 3. Seeded Demo Accounts (First Launch)
 
-| Role | Email | Password | Permissions |
+| Role | Email | Password | Capabilities |
 |---|---|---|---|
-| **Admin** | `admin@happenu.um.edu.my` | `Admin123!` | Review organiser applications, AI assessments, moderate events, revoke badges, platform SDG report |
-| **Verified Organiser** | `pekom@um.edu.my` | `Pekom123!` | Certified badge (`PEKOM`), priority feed boost (`+100`), `OFFICIAL` events up to 5,000 seats, AI impact report |
-| **Verified Organiser** | `volunteer@um.edu.my` | `Volunteer123!` | Certified badge (`UM Community Care`), priority feed boost (`+100`), `OFFICIAL` events |
-| **Normal Student** | `kasun@siswa.um.edu.my` | `Student123!` | Browse, register, favourite, AI recommendations, publish `COMMUNITY` events (up to 5 active / 100 seats), apply for verification |
-| **Normal Student** | `aisyah@siswa.um.edu.my` | `Student123!` | Same as student + has a pre-seeded `PENDING` verification application (`A0001`) ready for Admin demo |
+| **Admin** | `admin@happenu.um.edu.my` | `Admin123!` | Review organiser applications, AI assessments, resolve community flags, revoke badges, export platform SDG report |
+| **Verified Organiser** | `pekom@um.edu.my` | `Pekom123!` | Certified badge (`PEKOM`), `+100` Discover priority boost, `OFFICIAL` events (up to 5,000 seats), pass-code check-in, AI impact report |
+| **Verified Organiser** | `volunteer@um.edu.my` | `Volunteer123!` | Certified badge (`UM Community Care`), `+100` priority boost, `OFFICIAL` events |
+| **Normal Student** | `kasun@siswa.um.edu.my` | `Student123!` | Discover, register (with pass code), FIFO waitlist, favourites, publish open `COMMUNITY` events (5 active / 100 seats), apply for certification |
+| **Normal Student** | `aisyah@siswa.um.edu.my` | `Student123!` | Same as student + pre-seeded `PENDING` verification application (`A0001`) ready for Admin demo |
 
 ---
 
 ## 4. Response Format & Error Codes
 
-Every endpoint returns one consistent JSON envelope:
-
+Every JSON endpoint returns one consistent shape:
 - **Success:** `{"ok": true, "data": ...}`
 - **Error:** `{"ok": false, "error": {"code": "EVENT_FULL", "message": "..."}}`
 
-| HTTP Status | Error Code | Java Custom Exception |
+| HTTP | Error Code | Java Custom Exception |
 |---|---|---|
 | `400` | `INVALID_INPUT` | `InvalidInputException` |
 | `400` | `REGISTRATION_CLOSED` | `RegistrationClosedException` |
@@ -74,101 +72,70 @@ Every endpoint returns one consistent JSON envelope:
 | `409` | `DUPLICATE_REGISTRATION` | `DuplicateRegistrationException` |
 | `409` | `EVENT_FULL` | `EventFullException` |
 | `409` | `SCHEDULE_CONFLICT` | `ScheduleConflictException` |
+| `429` | `RATE_LIMIT_EXCEEDED` | `RateLimitExceededException` |
 | `500` | `DATA_PERSISTENCE_ERROR` | `DataPersistenceException` |
 | `503` | `AI_SERVICE_UNAVAILABLE` | `AIServiceException` |
 
-For authenticated endpoints, pass header:
-```http
-Authorization: Bearer <token-from-login-or-register>
-```
+Attach `Authorization: Bearer <token>` on authenticated routes.
 
 ---
 
-## 5. REST API Endpoints
+## 5. Complete REST API Endpoints
 
 ### Health & Metadata
-- `GET /api/health` — Server status, AI configuration status, and platform stats.
-- `GET /api/meta` — Allowed `categories`, `communityIntents`, `eventTiers`, and `roles`.
+- `GET /api/health` — Server status, AI readiness, platform & SDG stats.
+- `GET /api/meta` — Allowed `categories`, `communityIntents`, `eventTiers`, `roles`, `safetyLevels`.
 
-### Authentication & Profile
-- `POST /api/auth/register` — Register a new normal student account.
-  ```json
-  {"fullName":"Ali Ahmad","email":"ali@siswa.um.edu.my","password":"Password123","faculty":"FSKTM","interests":"Technology,Volunteering"}
-  ```
-- `POST /api/auth/login` — Log in and receive `{token, user}`.
-  ```json
-  {"email":"kasun@siswa.um.edu.my","password":"Student123!"}
-  ```
-- `POST /api/auth/logout` *(Auth)* — Invalidate current session token.
-- `GET /api/users/me` *(Auth)* — Get current user profile, role badge, quotas, and application status.
-- `PATCH /api/users/me` *(Auth)* — Update `fullName`, `faculty`, or `interests`.
-- `GET /api/users/me/events` *(Auth)* — List events hosted by current user.
-- `GET /api/users/me/registrations` *(Auth)* — List current user's registrations (with full `event` objects). Optional `?activeOnly=false`.
-- `GET /api/users/me/favourites` *(Auth)* — List current user's favourited events (with full `event` objects).
+### Authentication, Profile, Notifications & Reputation
+- `POST /api/auth/register` — Register new student (`fullName`, `email`, `password`, `faculty`, `interests`).
+- `POST /api/auth/login` — Login (rate-limited: max 10 failed attempts / 5 min). Returns `{token, user}`.
+- `POST /api/auth/logout` *(Auth)* — Revoke session token.
+- `GET /api/users/me` *(Auth)* — Current user profile, badges, quotas.
+- `PATCH /api/users/me` *(Auth)* — Update `fullName`, `faculty`, `interests`.
+- `GET /api/users/me/events` *(Auth)* — Hosted events.
+- `GET /api/users/me/registrations` *(Auth)* — Active registrations with `checkInCode` & full `event`.
+- `GET /api/users/me/favourites` *(Auth)* — Bookmarked events.
+- `GET /api/users/me/waitlist` *(Auth)* — Current user's FIFO waitlist positions.
+- `GET /api/users/me/notifications` *(Auth)* — In-app notifications (`unreadCount`, `notifications[]`).
+- `POST /api/users/me/notifications/{id}/read` *(Auth)* — Mark notification read.
+- `GET /api/users/{id}/reputation` *(Public)* — Host Community Trust Score (`0-100`), badge, real check-ins, and flag count.
 
-### Event Discovery & Management (Open Community + Certified Official)
-- `GET /api/events` *(Public or Auth)* — Discover published events.
-  - Query params:
-    - `q` (keyword across title/description/venue/host/org)
-    - `category` (`Academic`, `Technology`, `Sports`, `Career`, `Cultural`, `Community`, `Volunteering`, `Other`)
-    - `intent` (`GENERAL`, `RECRUITMENT`, `SEEKING_HELP`, `SHARING`, `STUDY_GROUP`, `VOLUNTEERING`, `SOCIAL`, `WORKSHOP`, `COMPETITION`)
-    - `tier` (`OFFICIAL` or `COMMUNITY`)
-    - `verifiedOnly=true`
-    - `dateFrom=YYYY-MM-DD`, `dateTo=YYYY-MM-DD`
-    - `sortBy=priority` *(default — verified official events boosted)* | `popular` | `recent` | `date`
-- `POST /api/events` *(Auth — any logged-in student for `COMMUNITY`, Verified Organiser/Admin for `OFFICIAL`)*
-  ```json
-  {
-    "title": "Looking for 2 UI Designers for UM Hackathon",
-    "description": "Student team seeking Figma/CSS teammates.",
-    "category": "Technology",
-    "communityIntent": "RECRUITMENT",
-    "eventTier": "COMMUNITY",
-    "eventDate": "2026-12-18",
-    "startTime": "19:00",
-    "endTime": "21:00",
-    "venue": "FSKTM Study Lounge",
-    "targetAudience": "All UM students",
-    "registrationDeadline": "2026-12-17",
-    "registrationInfo": "Register on HappenU with your portfolio note.",
-    "capacity": 4
-  }
-  ```
-- `GET /api/events/{id}` *(Public or Auth)* — Event detail + increments view count + returns `isRegistered` & `isFavourited`.
-- `PATCH /api/events/{id}` *(Host or Admin)* — Partial update of event fields or `status` (`PUBLISHED`/`CANCELLED`/`REMOVED`).
+### Events (Open Community + Certified Official, Paginated)
+- `GET /api/events` — Query params: `q`, `category`, `intent`, `tier` (`OFFICIAL`/`COMMUNITY`), `verifiedOnly=true`, `dateFrom`, `dateTo`, `sortBy` (`priority`|`popular`|`recent`|`date`), `page=1`, `pageSize=20`. Returns `{count, pagination, events}`.
+- `POST /api/events` *(Auth)* — Publish event (any student for `COMMUNITY`; Verified Organiser/Admin for `OFFICIAL`). Auto-tags baseline `safetyStatus`.
+- `GET /api/events/{id}` — Event detail + increments views + returns `isRegistered`, `myCheckInCode`, `isFavourited`, `waitlistCount`, `myWaitlistPosition`.
+- `PATCH /api/events/{id}` *(Host or Admin)* — Partial update.
 - `DELETE /api/events/{id}` *(Host or Admin)* — Delete event.
+- `GET /api/events/{id}/calendar.ics` *(Public)* — Downloads RFC 5545 `.ics` invite for Google/Apple/Outlook Calendar.
 
-### Registrations & Favourites
-- `POST /api/events/{id}/register` *(Auth)* — Body: `{"note":"Optional note"}`. Enforces deadline, duplicate, capacity, and schedule-clash checks.
-- `DELETE /api/events/{id}/register` *(Auth)* — Cancel active registration and free seat.
-- `GET /api/events/{id}/registrations` *(Host or Admin)* — View attendee roster.
-- `POST /api/events/{id}/favourite` *(Auth)* — Bookmark event.
-- `DELETE /api/events/{id}/favourite` *(Auth)* — Remove bookmark.
+### Registrations, Venue Check-In, FIFO Waitlist & Safety Flagging
+- `POST /api/events/{id}/register` *(Auth)* — Registers student & generates unique `checkInCode` (`HU-XXXXXX`). Guards duplicate, deadline, capacity, and schedule clashes.
+- `DELETE /api/events/{id}/register` *(Auth)* — Cancels registration & **automatically promotes #1 FIFO waitlisted student** into the freed seat with an in-app notification!
+- `GET /api/events/{id}/registrations` *(Host or Admin)* — Attendee roster + `checkedInCount`.
+- `POST /api/events/{id}/check-in` *(Host or Admin)* — Body: `{"checkInCode":"HU-XXXXXX"}`. Records verified venue attendance.
+- `POST /api/events/{id}/waitlist` *(Auth)* — Join FIFO waitlist when an event is full.
+- `DELETE /api/events/{id}/waitlist` *(Auth)* — Leave waitlist.
+- `GET /api/events/{id}/waitlist` — Waitlist count & caller's 1-based position.
+- `POST /api/events/{id}/favourite` / `DELETE /api/events/{id}/favourite` *(Auth)* — Save/remove bookmark.
+- `POST /api/events/{id}/flag` *(Auth)* — Report suspicious post (`{"reason":"..."}`). Unverified posts auto-quarantine to `UNDER_REVIEW` at 3 distinct flags.
 
-### AI Features (All routed through `AIHelper.ask(prompt)` + logged to `ai_log.txt`)
-- `POST /api/events/{id}/ai-summary` *(Public or Auth)* — Structured event summary.
-- `POST /api/ai/recommendations` *(Auth)* — Behaviour-aware personalised recommendations grounded in live `Event[]`. Optional body: `{"interests":"AI,Badminton"}`.
-- `POST /api/ai/classify-event` *(Auth)* — Suggests category, community intent, and completeness tip. Body: `{"title":"...","description":"..."}`.
-- `POST /api/ai/impact-report` *(Verified Organiser or Admin)* — Generates Community & SDG 11/4/10 Impact Report and saves `.txt` file under `backend/reports/`.
+### All 7 AI Features (Routed via `AIHelper.ask(prompt)` + Logged to `ai_log.txt`)
+- `POST /api/ai/parse-announcement` *(Auth)* — **WhatsApp / BM / Manglish Magic Parser**: body `{"rawText":"..."}` → returns ready-to-publish `parsedEvent` JSON!
+- `POST /api/events/{id}/ai-summary` — Structured 5-bullet event summary.
+- `POST /api/events/{id}/ai-safety` — **AI Scam & Safety Shield**: returns `riskLevel` (`SAFE`/`CAUTION`/`HIGH_RISK`) + explanation.
+- `POST /api/ai/recommendations` *(Auth)* — Behaviour-aware recommendations grounded strictly in live `Event[]`.
+- `POST /api/ai/classify-event` *(Auth)* — Suggests category, community intent, and completeness tip.
+- `POST /api/ai/impact-report` *(Verified Organiser or Admin)* — Generates Community & SDG 11/4/10 Impact Report (including real check-in turnout % & waitlist demand) and saves `.txt` file to `backend/reports/`.
+- `POST /api/admin/organiser-applications/{id}/ai-assess` *(Admin)* — Zero-PII verification credibility checklist (human Admin still decides).
 
-### Optional Verified Organiser Certification & Admin Dashboard
-- `POST /api/organiser-applications` *(Auth — Normal Student)* — Apply for Certified Organiser badge.
-  ```json
-  {
-    "organisationName": "UM Robotics Society",
-    "roleInOrganisation": "President",
-    "verificationCodeRef": "HEPA-UM-ROB-2026",
-    "pastTrackRecord": "Hosted 3 campus workshops",
-    "proofLink": "https://instagram.com/umrobotics",
-    "statement": "Applying for Verified Organiser certification for flagship campus events."
-  }
-  ```
-- `GET /api/organiser-applications/me` *(Auth)* — View your submitted verification applications.
-- `GET /api/admin/organiser-applications` *(Admin)* — List applications (optional `?status=PENDING`).
-- `POST /api/admin/organiser-applications/{id}/ai-assess` *(Admin)* — Run AI credibility & completeness checklist (zero PII, human still decides).
-- `POST /api/admin/organiser-applications/{id}/review` *(Admin)* — Approve or reject: `{"approve": true, "adminNotes": "HEPA code verified."}`.
-- `GET /api/admin/users` *(Admin)* — List all user accounts.
-- `POST /api/admin/users/{id}/revoke-verification` *(Admin)* — Revoke Verified Organiser badge (returns user to `STUDENT`).
-- `PATCH /api/admin/users/{id}/status` *(Admin)* — Suspend/reactivate account: `{"active": false}`.
-- `GET /api/admin/stats` *(Admin)* — Platform & SDG overview stats.
-- `GET /api/admin/ai-logs` *(Admin)* — Read `ai_log.txt` audit history.
+### Optional Verified Organiser Certification & Admin Moderation
+- `POST /api/organiser-applications` *(Auth)* — Apply for Verified Organiser certification.
+- `GET /api/organiser-applications/me` *(Auth)* — View own applications.
+- `GET /api/admin/organiser-applications` *(Admin)* — List applications (`?status=PENDING`).
+- `POST /api/admin/organiser-applications/{id}/review` *(Admin)* — Body: `{"approve":true,"adminNotes":"..."}`.
+- `GET /api/admin/events/{id}/flags` *(Admin)* — View community flags on an event.
+- `POST /api/admin/events/{id}/resolve-flags` *(Admin)* — Body: `{"restorePublished":true,"adminNote":"..."}`.
+- `GET /api/admin/users` *(Admin)* — List all users.
+- `POST /api/admin/users/{id}/revoke-verification` *(Admin)* — Revoke Verified Organiser badge.
+- `PATCH /api/admin/users/{id}/status` *(Admin)* — Suspend/reactivate account (`{"active":false}`).
+- `GET /api/admin/stats` & `GET /api/admin/ai-logs` *(Admin)* — Platform stats & AI audit log.

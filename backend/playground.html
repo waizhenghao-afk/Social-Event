@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HappenU Java Backend — Live Integration Playground</title>
+  <style>
+    :root { --bg:#0b1020; --card:#131b31; --border:#253358; --text:#eaf0ff; --muted:#95a4c6; --accent:#4f8cff; --ok:#22c55e; --warn:#f59e0b; --err:#ef4444; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); padding:24px; line-height:1.45; }
+    header { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; border-bottom:1px solid var(--border); padding-bottom:16px; margin-bottom:20px; }
+    h1 { margin:0; font-size:1.35rem; }
+    .sub { color:var(--muted); font-size:0.9rem; }
+    .pill { display:inline-block; padding:4px 10px; border-radius:999px; font-size:0.78rem; font-weight:600; background:#1c294a; color:#9ec5ff; }
+    .pill.ok { background:#113521; color:#86efac; }
+    .pill.warn { background:#3b2708; color:#fcd34d; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(340px, 1fr)); gap:16px; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px; }
+    .card h2 { margin:0 0 10px; font-size:1.05rem; }
+    .row { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px; }
+    button { background:var(--accent); color:#fff; border:none; border-radius:8px; padding:8px 12px; font-weight:600; cursor:pointer; font-size:0.85rem; }
+    button.sec { background:#233154; color:var(--text); }
+    button.ok { background:#15803d; }
+    button.warn { background:#b45309; }
+    button:hover { opacity:0.92; }
+    textarea, input { width:100%; background:#0c1326; color:var(--text); border:1px solid var(--border); border-radius:8px; padding:8px 10px; font-family:inherit; font-size:0.88rem; margin-bottom:8px; }
+    pre { background:#080d1a; border:1px solid var(--border); border-radius:8px; padding:10px; overflow:auto; max-height:260px; font-size:0.78rem; color:#c8d8ff; white-space:pre-wrap; }
+    .ev { border:1px solid var(--border); border-radius:8px; padding:10px; margin-bottom:8px; background:#0e162b; }
+    .ev-title { font-weight:700; margin-bottom:4px; }
+    .ev-meta { color:var(--muted); font-size:0.8rem; margin-bottom:8px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>HappenU Pure-Java Backend — Live Browser Integration Tester</h1>
+      <div class="sub">Uses <code>/happenu-api.js</code> directly against <code>/api</code> so your team can verify real frontend-backend connectivity.</div>
+    </div>
+    <div>
+      <span id="statusPill" class="pill">Checking server...</span>
+      <span id="userPill" class="pill">Visitor (Not Logged In)</span>
+    </div>
+  </header>
+
+  <div class="grid">
+    <div class="card">
+      <h2>1. Quick Demo Login</h2>
+      <div class="row">
+        <button onclick="quickLogin('kasun@siswa.um.edu.my','Student123!')">Student (Kasun)</button>
+        <button class="ok" onclick="quickLogin('pekom@um.edu.my','Pekom123!')">Verified Organiser (PEKOM)</button>
+        <button class="warn" onclick="quickLogin('admin@happenu.um.edu.my','Admin123!')">Admin</button>
+        <button class="sec" onclick="doLogout()">Logout</button>
+      </div>
+      <div class="row">
+        <button class="sec" onclick="runAction(() => HappenU.getMyNotifications())">My Notifications</button>
+        <button class="sec" onclick="runAction(() => HappenU.getMyRegistrations())">My Pass Codes</button>
+        <button class="sec" onclick="runAction(() => HappenU.getRecommendations('AI,Volunteering'))">AI Recommend</button>
+      </div>
+      <pre id="authOut">Click any demo role above to authenticate via POST /api/auth/login.</pre>
+    </div>
+
+    <div class="card">
+      <h2>2. AI WhatsApp / Manglish Magic Parser</h2>
+      <textarea id="rawWa" rows="4">Weh guys! PEKOM buat workshop AI & Java jumaat ni 18 Dis 2pm-5pm kat FSKTM DK1, free food + e-cert, max 80 pax, register cepat sebelum penuh!</textarea>
+      <div class="row">
+        <button onclick="testMagicParse()">Parse Messy Announcement</button>
+        <button class="ok" onclick="parseAndPublish()">Parse &amp; Publish Event</button>
+      </div>
+      <pre id="parseOut">Log in first, then click "Parse Messy Announcement" to watch Java extract structured JSON.</pre>
+    </div>
+
+    <div class="card" style="grid-column: 1 / -1;">
+      <h2>3. Live Discover Feed (Verified Boosted + Safety Shield + .ics Calendar)</h2>
+      <div class="row">
+        <input id="searchKw" style="max-width:260px;margin:0;" placeholder="Search events (e.g. AI, Badminton, Food)..." />
+        <button onclick="loadEvents(false)">Load All Events</button>
+        <button class="sec" onclick="loadEvents(true)">Verified Only</button>
+        <button class="sec" onclick="runAction(() => HappenU.generateImpactReport())">Export SDG Impact Report (.txt)</button>
+        <button class="sec" onclick="runAction(() => HappenU.adminGetApplications('PENDING'))">Admin: Pending Verifications</button>
+      </div>
+      <div id="eventsBox"></div>
+    </div>
+
+    <div class="card" style="grid-column: 1 / -1;">
+      <h2>Live JSON Response Inspector</h2>
+      <pre id="inspector">Every button click prints the exact JSON returned by your Java HttpApiServer here.</pre>
+    </div>
+  </div>
+
+  <script src="/happenu-api.js"></script>
+  <script>
+    HappenU.setApiBase(window.location.origin + "/api");
+
+    function show(targetId, obj) {
+      const text = typeof obj === "string" ? obj : JSON.stringify(obj, null, 2);
+      document.getElementById(targetId).textContent = text;
+      document.getElementById("inspector").textContent = text;
+    }
+
+    async function runAction(fn) {
+      try {
+        const res = await fn();
+        show("inspector", res);
+        return res;
+      } catch (e) {
+        show("inspector", { error: e.code || "ERROR", message: e.message });
+      }
+    }
+
+    async function refreshHealth() {
+      try {
+        const h = await HappenU.health();
+        const el = document.getElementById("statusPill");
+        el.textContent = "Server UP | AI: " + (h.aiConfigured ? "LIVE" : "Offline Fallback");
+        el.className = "pill " + (h.aiConfigured ? "ok" : "warn");
+      } catch (e) {
+        document.getElementById("statusPill").textContent = "Server unreachable";
+      }
+    }
+
+    async function quickLogin(email, pw) {
+      try {
+        const data = await HappenU.login(email, pw);
+        document.getElementById("userPill").textContent = data.user.fullName + " (" + data.user.role + ")";
+        document.getElementById("userPill").className = "pill ok";
+        show("authOut", data.user);
+      } catch (e) {
+        show("authOut", { error: e.code, message: e.message });
+      }
+    }
+
+    async function doLogout() {
+      await HappenU.logout();
+      document.getElementById("userPill").textContent = "Visitor (Not Logged In)";
+      document.getElementById("userPill").className = "pill";
+      show("authOut", "Logged out.");
+    }
+
+    async function testMagicParse() {
+      try {
+        const res = await HappenU.parseAnnouncement(document.getElementById("rawWa").value);
+        show("parseOut", res);
+      } catch (e) {
+        show("parseOut", { error: e.code, message: e.message });
+      }
+    }
+
+    async function parseAndPublish() {
+      try {
+        const parsed = await HappenU.parseAnnouncement(document.getElementById("rawWa").value);
+        const ev = parsed.parsedEvent;
+        ev.eventTier = "COMMUNITY";
+        const created = await HappenU.createEvent(ev);
+        show("parseOut", { publishedEvent: created });
+        loadEvents(false);
+      } catch (e) {
+        show("parseOut", { error: e.code, message: e.message });
+      }
+    }
+
+    async function loadEvents(verifiedOnly) {
+      try {
+        const q = document.getElementById("searchKw").value;
+        const data = await HappenU.getEvents({ q, verifiedOnly: verifiedOnly ? "true" : "", page: 1, pageSize: 20 });
+        show("inspector", data);
+        const box = document.getElementById("eventsBox");
+        box.innerHTML = "";
+        data.events.forEach((ev) => {
+          const div = document.createElement("div");
+          div.className = "ev";
+          const tierBadge = ev.hostVerified
+            ? '<span class="pill ok">VERIFIED: ' + ev.hostOrganisation + "</span>"
+            : '<span class="pill">COMMUNITY POST</span>';
+          const safetyClass = ev.safetyStatus === "SAFE" ? "ok" : "warn";
+          div.innerHTML =
+            '<div class="ev-title">' + ev.id + " — " + ev.title + " " + tierBadge +
+            ' <span class="pill ' + safetyClass + '">Safety: ' + ev.safetyStatus + "</span></div>" +
+            '<div class="ev-meta">' + ev.category + " (" + ev.communityIntent + ") • " +
+            ev.eventDate + " " + ev.startTime + "-" + ev.endTime + " • " + ev.venue +
+            " • Seats left: " + ev.remainingSeats + "/" + ev.capacity + " • Views: " + ev.viewCount + "</div>" +
+            '<div class="row">' +
+            '<button onclick="runAction(() => HappenU.registerForEvent(\'' + ev.id + '\'))">Register</button>' +
+            '<button class="sec" onclick="runAction(() => HappenU.cancelRegistration(\'' + ev.id + '\'))">Cancel</button>' +
+            '<button class="sec" onclick="runAction(() => HappenU.joinWaitlist(\'' + ev.id + '\'))">Join Waitlist</button>' +
+            '<button class="sec" onclick="runAction(() => HappenU.summariseEvent(\'' + ev.id + '\'))">AI Summary</button>' +
+            '<button class="sec" onclick="runAction(() => HappenU.scanEventSafety(\'' + ev.id + '\'))">AI Safety Shield</button>' +
+            '<button class="sec" onclick="window.open(HappenU.getCalendarDownloadUrl(\'' + ev.id + '\'))">Download .ics</button>' +
+            "</div>";
+          box.appendChild(div);
+        });
+      } catch (e) {
+        show("inspector", { error: e.code, message: e.message });
+      }
+    }
+
+    refreshHealth();
+    loadEvents(false);
+  </script>
+</body>
+</html>
