@@ -19,6 +19,7 @@ public abstract class User {
     protected String fullName;
     protected String email;
     protected String passwordHash;
+    protected String matricNumber;
     protected String faculty;
     protected String interestsCsv; // Comma-separated student interests (e.g. "Technology,Volunteering")
     protected String organiserApplicationStatus; // NONE, PENDING, APPROVED, REJECTED
@@ -32,6 +33,7 @@ public abstract class User {
         this.fullName = fullName;
         this.email = email;
         this.passwordHash = passwordHash;
+        this.matricNumber = "";
         this.faculty = faculty == null ? "" : faculty;
         this.interestsCsv = interestsCsv == null ? "" : interestsCsv;
         this.organiserApplicationStatus = (organiserApplicationStatus == null || organiserApplicationStatus.isEmpty())
@@ -83,6 +85,8 @@ public abstract class User {
     public String getEmail() { return email; }
     public String getPasswordHash() { return passwordHash; }
     public void setPasswordHash(String passwordHash) { this.passwordHash = passwordHash; }
+    public String getMatricNumber() { return matricNumber == null ? "" : matricNumber; }
+    public void setMatricNumber(String matricNumber) { this.matricNumber = matricNumber == null ? "" : matricNumber.trim(); }
     public String getFaculty() { return faculty; }
     public void setFaculty(String faculty) { this.faculty = faculty == null ? "" : faculty; }
     public String getInterestsCsv() { return interestsCsv; }
@@ -111,7 +115,8 @@ public abstract class User {
             createdAt,
             getOrganisationName(),
             getCertificationCode(),
-            getVerifiedAt()
+            getVerifiedAt(),
+            getMatricNumber()
         };
         return TextCodec.joinFields(fields);
     }

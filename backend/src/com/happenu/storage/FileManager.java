@@ -1,6 +1,7 @@
 package com.happenu.storage;
 
 import com.happenu.exception.DataPersistenceException;
+import com.happenu.manager.ActivityLogManager;
 import com.happenu.manager.EventManager;
 import com.happenu.manager.FavouriteManager;
 import com.happenu.manager.FlagManager;
@@ -11,6 +12,7 @@ import com.happenu.manager.RegistrationManager;
 import com.happenu.manager.UserManager;
 import com.happenu.manager.WaitlistManager;
 import com.happenu.model.AILogEntry;
+import com.happenu.model.ActivityLogEntry;
 import com.happenu.model.AdminUser;
 import com.happenu.model.Event;
 import com.happenu.model.EventFlag;
@@ -90,6 +92,9 @@ public class FileManager {
             } else {
                 user = new StudentUser(f[1], f[2], f[3], f[4], f[5], f[6], f[7], Boolean.parseBoolean(f[8]), f[9]);
             }
+            if (f.length >= 14) {
+                user.setMatricNumber(f[13]);
+            }
             userManager.addLoadedUser(user);
         }
     }
@@ -120,6 +125,9 @@ public class FileManager {
                     f[16], f[17], Boolean.parseBoolean(f[18]), f[19],
                     parseIntSafe(f[20], 0), f[21], safetyStatus, safetyNotes, flagCount, f[22], f[23]
             );
+            if (f.length >= 28) {
+                event.setImageUrl(f[27]);
+            }
             eventManager.addLoadedEvent(event);
         }
     }
@@ -280,6 +288,27 @@ public class FileManager {
             String[] f = TextCodec.splitFields(lines[i]);
             if (f.length < 5) continue;
             flagManager.addLoadedFlag(new EventFlag(f[0], f[1], f[2], f[3], f[4]));
+        }
+    }
+
+    // --- ACTIVITY LOGS ---
+
+    public void saveActivityLogs(ActivityLogEntry[] entries) throws DataPersistenceException {
+        String[] lines = new String[entries.length];
+        for (int i = 0; i < entries.length; i++) lines[i] = entries[i].toFileLine();
+        writeLinesAtomic(new File(dataDir, "activity_log.txt"),
+                "# ID|ACTION_TYPE|TARGET_TYPE|TARGET_ID|TARGET_LABEL|TIMESTAMP|ACTOR_NAME|DESCRIPTION",
+                lines);
+    }
+
+    public void loadActivityLogs(ActivityLogManager logManager) throws DataPersistenceException {
+        File file = new File(dataDir, "activity_log.txt");
+        if (!file.exists()) return;
+        String[] lines = readDataLines(file);
+        for (int i = 0; i < lines.length; i++) {
+            String[] f = TextCodec.splitFields(lines[i]);
+            if (f.length < 8) continue;
+            logManager.addLoadedEntry(new ActivityLogEntry(f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7]));
         }
     }
 

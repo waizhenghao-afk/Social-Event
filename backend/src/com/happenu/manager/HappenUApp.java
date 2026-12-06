@@ -54,6 +54,7 @@ public class HappenUApp {
     private final WaitlistManager waitlistManager;
     private final NotificationManager notificationManager;
     private final FlagManager flagManager;
+    private final ActivityLogManager activityLogManager;
     private final RateLimiter loginRateLimiter;
 
     private final EventSummariser eventSummariser;
@@ -78,6 +79,7 @@ public class HappenUApp {
         this.waitlistManager = new WaitlistManager();
         this.notificationManager = new NotificationManager();
         this.flagManager = new FlagManager();
+        this.activityLogManager = new ActivityLogManager();
         this.loginRateLimiter = new RateLimiter(10, 5L * 60L * 1000L); // max 10 failed logins per 5 min
 
         this.eventSummariser = new EventSummariser(fileManager);
@@ -102,12 +104,16 @@ public class HappenUApp {
             fileManager.loadWaitlist(waitlistManager);
             fileManager.loadNotifications(notificationManager);
             fileManager.loadFlags(flagManager);
+            fileManager.loadActivityLogs(activityLogManager);
             registrationManager.syncCountsWithEvents(eventManager);
         } else {
             SeedDataLoader.seedIfEmpty(
                     userManager, eventManager, registrationManager,
                     favouriteManager, applicationManager, interactionManager
             );
+            activityLogManager.record("ORGANISER_APPLICATION_SUBMITTED", "APPLICATION", "A0001",
+                    "UM Debate & Public Speaking Union (Nur Aisyah Rahman)", "Nur Aisyah Rahman",
+                    "Submitted optional Verified Organiser certification application.");
             saveAll();
         }
     }
@@ -122,6 +128,7 @@ public class HappenUApp {
         fileManager.saveWaitlist(waitlistManager.getAllEntries());
         fileManager.saveNotifications(notificationManager.getAllNotifications());
         fileManager.saveFlags(flagManager.getAllFlags());
+        fileManager.saveActivityLogs(activityLogManager.getAllChronological());
     }
 
     // --- Accessors ---
@@ -137,6 +144,7 @@ public class HappenUApp {
     public WaitlistManager getWaitlistManager() { return waitlistManager; }
     public NotificationManager getNotificationManager() { return notificationManager; }
     public FlagManager getFlagManager() { return flagManager; }
+    public ActivityLogManager getActivityLogManager() { return activityLogManager; }
 
     // --- Authentication & Users ---
 
@@ -238,7 +246,10 @@ public class HappenUApp {
         );
         // Instant non-blocking baseline safety screening on publish (deep AI scan also available on demand)
         applyInstantBaselineSafety(created);
+        activityLogManager.record("EVENT_CREATED", "EVENT", created.getId(), created.getTitle(),
+                host.getFullName(), "Published " + created.getEventTier() + " event \"" + created.getTitle() + "\".");
         fileManager.saveEvents(eventManager.getAllEvents());
+        fileManager.saveActivityLogs(activityLogManager.getAllChronological());
         return created;
     }
 
@@ -254,7 +265,11 @@ public class HappenUApp {
                 eventDate, startTime, endTime, venue, targetAudience,
                 registrationDeadline, registrationInfo, capacity, status
         );
+        String action = Event.STATUS_CANCELLED.equals(updated.getStatus()) ? "EVENT_CANCELLED" : "EVENT_UPDATED";
+        activityLogManager.record(action, "EVENT", updated.getId(), updated.getTitle(),
+                actor.getFullName(), action + ": \"" + updated.getTitle() + "\" (" + updated.getStatus() + ").");
         fileManager.saveEvents(eventManager.getAllEvents());
+        fileManager.saveActivityLogs(activityLogManager.getAllChronological());
         return updated;
     }
 
@@ -464,8 +479,12 @@ public class HappenUApp {
         OrganiserApplication app = applicationManager.submitApplication(
                 applicant, orgName, roleInOrg, verificationRef, pastTrackRecord, proofLink, statement
         );
+        activityLogManager.record("ORGANISER_APPLICATION_SUBMITTED", "APPLICATION", app.getId(),
+                app.getOrganisationName() + " (" + app.getApplicantName() + ")", app.getApplicantName(),
+                "Submitted Verified Organiser application for " + app.getOrganisationName() + ".");
         fileManager.saveApplications(applicationManager.getAllApplications());
         fileManager.saveUsers(userManager.getAllUsers());
+        fileManager.saveActivityLogs(activityLogManager.getAllChronological());
         return app;
     }
 
@@ -486,10 +505,18 @@ public class HappenUApp {
                         + " was not approved yet. You can continue posting open community events. Notes: "
                         + reviewed.getAdminNotes())
         );
+        activityLogManager.record(
+                approve ? "ORGANISER_APPLICATION_APPROVED" : "ORGANISER_APPLICATION_REJECTED",
+                "APPLICATION", reviewed.getId(),
+                reviewed.getOrganisationName() + " (" + reviewed.getApplicantName() + ")",
+                admin.getFullName(),
+                (approve ? "Approved" : "Rejected") + " organiser application for " + reviewed.getOrganisationName() + "."
+        );
         fileManager.saveApplications(applicationManager.getAllApplications());
         fileManager.saveUsers(userManager.getAllUsers());
         fileManager.saveEvents(eventManager.getAllEvents());
         fileManager.saveNotifications(notificationManager.getAllNotifications());
+        fileManager.saveActivityLogs(activityLogManager.getAllChronological());
         return reviewed;
     }
 
@@ -514,7 +541,13 @@ public class HappenUApp {
         if (!active) {
             sessionManager.revokeAllForUser(targetUserId);
         }
+        activityLogManager.record(
+                active ? "USER_REACTIVATED" : "USER_SUSPENDED",
+                "USER", updated.getId(), updated.getFullName() + " (" + updated.getEmail() + ")",
+                admin.getFullName(), (active ? "Reactivated" : "Suspended") + " user account."
+        );
         fileManager.saveUsers(userManager.getAllUsers());
+        fileManager.saveActivityLogs(activityLogManager.getAllChronological());
         return updated;
     }
 

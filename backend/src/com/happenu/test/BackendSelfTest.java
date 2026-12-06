@@ -369,9 +369,10 @@ public class BackendSelfTest {
             String adminToken = JsonUtil.extractStringValueAfterKey(adminLogin.body, "token", 0);
             HttpResp adminDash = httpRequest("GET", base + "/api/admin/dashboard", adminToken, null);
             HttpResp adminApps = httpRequest("GET", base + "/api/admin/organiser-applications", adminToken, null);
-            check("React Admin demo login (admin.hep@um.edu.my) & /admin/dashboard + /admin/organiser-applications return 200",
+            HttpResp adminAct = httpRequest("GET", base + "/api/admin/activity", adminToken, null);
+            check("React Admin demo login (admin.hep@um.edu.my) & /admin/dashboard + /admin/organiser-applications + /admin/activity return 200",
                     adminLogin.status == 200 && adminDash.status == 200 && adminDash.body.contains("\"categoryDistribution\"")
-                    && adminApps.status == 200);
+                    && adminApps.status == 200 && adminAct.status == 200 && adminAct.body.contains("EVENT_CREATED"));
         } finally {
             server.stop();
         }

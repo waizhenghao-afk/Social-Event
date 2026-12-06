@@ -2,6 +2,7 @@ package com.happenu.server;
 
 import com.happenu.ai.AIResult;
 import com.happenu.manager.HappenUApp;
+import com.happenu.model.ActivityLogEntry;
 import com.happenu.model.Event;
 import com.happenu.model.OrganiserApplication;
 import com.happenu.model.Registration;
@@ -30,6 +31,7 @@ public class FrontendDtoMapper {
         sb.append(",\"name\":").append(JsonUtil.quote(u.getFullName()));
         sb.append(",\"fullName\":").append(JsonUtil.quote(u.getFullName()));
         sb.append(",\"email\":").append(JsonUtil.quote(u.getEmail()));
+        sb.append(",\"matricNumber\":").append(JsonUtil.quote(u.getMatricNumber()));
         sb.append(",\"faculty\":").append(JsonUtil.quote(u.getFaculty()));
         sb.append(",\"role\":").append(JsonUtil.quote(frontendRole));
         sb.append(",\"backendRole\":").append(JsonUtil.quote(u.getRole()));
@@ -93,7 +95,9 @@ public class FrontendDtoMapper {
         sb.append(",\"category\":").append(JsonUtil.quote(e.getCategory()));
         sb.append(",\"communityIntent\":").append(JsonUtil.quote(e.getCommunityIntent()));
         sb.append(",\"eventTier\":").append(JsonUtil.quote(e.getEventTier()));
-        sb.append(",\"imageUrl\":").append(JsonUtil.quote(defaultImageForCategory(e.getCategory())));
+        String resolvedImage = (e.getImageUrl() != null && !e.getImageUrl().isEmpty())
+                ? e.getImageUrl() : defaultImageForCategory(e.getCategory());
+        sb.append(",\"imageUrl\":").append(JsonUtil.quote(resolvedImage));
         sb.append(",\"startDateTime\":").append(JsonUtil.quote(startIso));
         sb.append(",\"endDateTime\":").append(JsonUtil.quote(endIso));
         sb.append(",\"eventDate\":").append(JsonUtil.quote(e.getEventDate()));
@@ -347,9 +351,21 @@ public class FrontendDtoMapper {
                 firstCat = false;
             }
         }
-        sb.append("],\"recentActivities\":[]");
+        sb.append("],\"recentActivities\":");
+        ActivityLogEntry[] recent = app.getActivityLogManager().getRecent(8);
+        sb.append(toActivityLogsJson(recent));
         sb.append(",\"isMockDataDisclaimer\":\"Live metrics served directly from the HappenU pure-Java backend (.txt persistence).\"");
         sb.append('}');
+        return sb.toString();
+    }
+
+    public static String toActivityLogsJson(ActivityLogEntry[] entries) {
+        StringBuilder sb = new StringBuilder("[");
+        for (int i = 0; i < entries.length; i++) {
+            if (i > 0) sb.append(',');
+            sb.append(entries[i].toJson());
+        }
+        sb.append(']');
         return sb.toString();
     }
 

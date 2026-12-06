@@ -190,6 +190,11 @@ public class HttpApiServer {
                     interests
             );
             User user = app.getUserManager().requireById(session.getUserId());
+            String matric = JsonUtil.getField(body, "matricNumber");
+            if (matric != null && !matric.trim().isEmpty()) {
+                user.setMatricNumber(matric);
+                app.getFileManager().saveUsers(app.getUserManager().getAllUsers());
+            }
             sendOk(ex, 201, "{\"token\":" + JsonUtil.quote(session.getToken())
                     + ",\"user\":" + FrontendDtoMapper.toUserJson(user) + "}");
             return;
@@ -223,6 +228,11 @@ public class HttpApiServer {
             String interests = bodyHasField(body, "interests")
                     ? normalizeInterestsField(JsonUtil.getField(body, "interests")) : null;
             User updated = app.updateProfile(me, fullName, JsonUtil.getField(body, "faculty"), interests);
+            String matric = JsonUtil.getField(body, "matricNumber");
+            if (matric != null) {
+                updated.setMatricNumber(matric);
+                app.getFileManager().saveUsers(app.getUserManager().getAllUsers());
+            }
             sendOk(ex, 200, FrontendDtoMapper.toUserJson(updated));
             return;
         }
@@ -677,7 +687,7 @@ public class HttpApiServer {
         }
         if ("GET".equals(method) && "/api/admin/activity".equals(path)) {
             requireAdmin(token);
-            sendOk(ex, 200, "[]");
+            sendOk(ex, 200, FrontendDtoMapper.toActivityLogsJson(app.getActivityLogManager().getRecent(50)));
             return;
         }
         if ("GET".equals(method) && "/api/admin/organiser-applications".equals(path)) {
@@ -837,7 +847,7 @@ public class HttpApiServer {
         String deadline = extractDatePart(JsonUtil.getField(body, "registrationDeadline"), eventDate);
         int capacity = ValidationUtil.parsePositiveInt(JsonUtil.getField(body, "capacity"), "Capacity", 1, 10000);
 
-        return app.createEvent(
+        Event created = app.createEvent(
                 host,
                 JsonUtil.getField(body, "title"),
                 JsonUtil.getField(body, "description"),
@@ -851,6 +861,12 @@ public class HttpApiServer {
                 JsonUtil.getField(body, "registrationInfo"),
                 capacity
         );
+        String img = JsonUtil.getField(body, "imageUrl");
+        if (img != null && !img.trim().isEmpty()) {
+            created.setImageUrl(img);
+            app.getFileManager().saveEvents(app.getEventManager().getAllEvents());
+        }
+        return created;
     }
 
     private Event updateEventFromFlexibleBody(User actor, String eventId, KeyValuePair[] body) throws Exception {

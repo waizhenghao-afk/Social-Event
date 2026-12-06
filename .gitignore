@@ -18,7 +18,8 @@ build/
 *.class
 *.jar
 
-# Runtime generated reports & local IDE files
+# Runtime generated data, reports & local IDE files
+backend/data/
 backend/reports/
 .idea/
 .vscode/

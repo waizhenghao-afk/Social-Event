@@ -49,6 +49,7 @@ public class Event {
     private String safetyStatus;
     private String safetyNotes;
     private int flagCount;
+    private String imageUrl;
     private final String createdAt;
     private String updatedAt;
 
@@ -98,6 +99,7 @@ public class Event {
         this.safetyStatus = (safetyStatus == null || safetyStatus.isEmpty()) ? SAFETY_UNSCANNED : safetyStatus;
         this.safetyNotes = safetyNotes == null ? "" : safetyNotes;
         this.flagCount = flagCount;
+        this.imageUrl = "";
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
     }
@@ -150,6 +152,8 @@ public class Event {
     public void setSafetyNotes(String safetyNotes) { this.safetyNotes = safetyNotes == null ? "" : safetyNotes; }
     public int getFlagCount() { return flagCount; }
     public void setFlagCount(int flagCount) { this.flagCount = flagCount; }
+    public String getImageUrl() { return imageUrl == null ? "" : imageUrl; }
+    public void setImageUrl(String imageUrl) { this.imageUrl = imageUrl == null ? "" : imageUrl.trim(); }
     public String getCreatedAt() { return createdAt; }
     public String getUpdatedAt() { return updatedAt; }
     public void setUpdatedAt(String updatedAt) { this.updatedAt = updatedAt; }
@@ -175,7 +179,7 @@ public class Event {
             String.valueOf(capacity), String.valueOf(registeredCount), String.valueOf(viewCount),
             hostUserId, hostDisplayName, String.valueOf(hostVerified), hostOrganisation,
             String.valueOf(priorityScore), status, createdAt, updatedAt,
-            safetyStatus, safetyNotes, String.valueOf(flagCount)
+            safetyStatus, safetyNotes, String.valueOf(flagCount), getImageUrl()
         };
         return TextCodec.joinFields(fields);
     }
