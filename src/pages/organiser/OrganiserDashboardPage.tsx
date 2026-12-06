@@ -127,7 +127,7 @@ export const OrganiserDashboardPage: React.FC = () => {
 
           <div className="flex flex-wrap items-center gap-3">
             <Link
-              to="/organiser/events/create"
+              to="/organiser/events/new"
               className="inline-flex items-center gap-2 rounded-full bg-[#15803D] px-5 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#166534] dark:bg-[#10B981] dark:text-[#051B11] dark:hover:bg-[#34D399]"
             >
               <PlusCircle className="h-4 w-4" />
@@ -410,3 +410,4 @@ export const OrganiserDashboardPage: React.FC = () => {
     </div>
   );
 };
+

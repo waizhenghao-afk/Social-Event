@@ -479,10 +479,10 @@ export const ProfileSettingsPage: React.FC = () => {
             </div>
 
             <Link
-              to="/organiser-application"
+              to={user.role === 'ADMIN' ? '/admin/organiser-applications' : '/become-organiser'}
               className="inline-flex w-fit shrink-0 items-center gap-1.5 rounded-full bg-[#15803D] px-5 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#166534] dark:bg-[#10B981] dark:text-[#051B11] dark:hover:bg-[#34D399]"
             >
-              <span>{organiserStatusCopy.ctaLabel}</span>
+              <span>{user.role === 'ADMIN' ? 'Review Organiser Applications' : organiserStatusCopy.ctaLabel}</span>
               <ArrowUpRight className="h-3.5 w-3.5" />
             </Link>
           </div>
@@ -569,4 +569,5 @@ export const ProfileSettingsPage: React.FC = () => {
     </div>
   );
 };
+
 
