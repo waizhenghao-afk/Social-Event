@@ -1169,7 +1169,7 @@ public class HttpApiServer {
     private void addSecurityHeaders(HttpExchange ex) {
         ex.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
         ex.getResponseHeaders().set("X-Frame-Options", "DENY");
-        ex.getResponseHeaders().set("Referrer-Policy", "no-referrer");
+        ex.getResponseHeaders().set("Referrer-Policy", "strict-origin-when-cross-origin");
         ex.getResponseHeaders().set("Cache-Control", "no-store");
     }
 
