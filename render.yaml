@@ -3,7 +3,7 @@ services:
     name: happenu-um
     runtime: docker
     plan: free
-    branch: backend
+    branch: main
     healthCheckPath: /api/health
     envVars:
       - key: ILMU_API_URL
