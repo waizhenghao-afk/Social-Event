@@ -614,3 +614,217 @@
     display: none;
   }
 }
+
+/* 7. Traditional Chinese Handscroll (中国画卷) × Satin Silver & Graphite Titanium */
+@layer components {
+  /* Outer Silk Mounting Frame — Light: Cool Linen-Silver | Dark: Deep Graphite Slate */
+  .handscroll-silk-mount {
+    background: linear-gradient(
+      180deg,
+      #F3F4F6 0%,
+      #EAECEF 50%,
+      #F1F3F5 100%
+    );
+    border: 1px solid #CFD5DF;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.92),
+      inset 0 -1px 0 rgba(15, 23, 42, 0.06),
+      0 20px 44px -16px rgba(15, 23, 42, 0.16);
+  }
+
+  .dark .handscroll-silk-mount {
+    background: linear-gradient(
+      180deg,
+      #1B1F27 0%,
+      #141820 50%,
+      #191D25 100%
+    );
+    border: 1px solid #323947;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.08),
+      inset 0 -1px 0 rgba(0, 0, 0, 0.65),
+      0 24px 52px -16px rgba(0, 0, 0, 0.76);
+  }
+
+  /* Inner Xuan-Parchment Surface — Light: Soft Ivory Paper | Dark: Charcoal Graphite Paper */
+  .handscroll-parchment {
+    background-color: #FAF8F3;
+    background-image:
+      radial-gradient(rgba(100, 116, 139, 0.05) 1px, transparent 0),
+      linear-gradient(180deg, rgba(255, 254, 250, 0.86) 0%, rgba(244, 241, 233, 0.86) 100%);
+    background-size: 20px 20px, 100% 100%;
+    border: 1px solid #D5DAE2;
+    box-shadow:
+      inset 14px 0 20px -16px rgba(15, 23, 42, 0.18),
+      inset -14px 0 20px -16px rgba(15, 23, 42, 0.18),
+      inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  }
+
+  .dark .handscroll-parchment {
+    background-color: #161A22;
+    background-image:
+      radial-gradient(rgba(148, 163, 184, 0.04) 1px, transparent 0),
+      linear-gradient(180deg, rgba(26, 31, 40, 0.9) 0%, rgba(18, 22, 29, 0.94) 100%);
+    background-size: 20px 20px, 100% 100%;
+    border: 1px solid #2E3543;
+    box-shadow:
+      inset 16px 0 22px -16px rgba(0, 0, 0, 0.72),
+      inset -16px 0 22px -16px rgba(0, 0, 0, 0.72),
+      inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  }
+
+  /* GPU-Accelerated Unrolling Shutter Panels (Left & Right Parchment Folds) */
+  .handscroll-shutter-left {
+    background: linear-gradient(
+      90deg,
+      #E4E7EC 0%,
+      #F4F3EE 76%,
+      #EAE8E1 94%,
+      #D2D7E0 100%
+    );
+    border-right: 1px solid #C6CDD8;
+    box-shadow: 8px 0 20px -10px rgba(15, 23, 42, 0.22);
+  }
+
+  .dark .handscroll-shutter-left {
+    background: linear-gradient(
+      90deg,
+      #141820 0%,
+      #1B202A 76%,
+      #161A22 94%,
+      #2B3240 100%
+    );
+    border-right: 1px solid #363E4E;
+    box-shadow: 10px 0 24px -10px rgba(0, 0, 0, 0.78);
+  }
+
+  .handscroll-shutter-right {
+    background: linear-gradient(
+      270deg,
+      #E4E7EC 0%,
+      #F4F3EE 76%,
+      #EAE8E1 94%,
+      #D2D7E0 100%
+    );
+    border-left: 1px solid #C6CDD8;
+    box-shadow: -8px 0 20px -10px rgba(15, 23, 42, 0.22);
+  }
+
+  .dark .handscroll-shutter-right {
+    background: linear-gradient(
+      270deg,
+      #141820 0%,
+      #1B202A 76%,
+      #161A22 94%,
+      #2B3240 100%
+    );
+    border-left: 1px solid #363E4E;
+    box-shadow: -10px 0 24px -10px rgba(0, 0, 0, 0.78);
+  }
+
+  /* Cylindrical Satin Silver Aluminium Handle (Light Mode) */
+  .handscroll-roller {
+    background-image:
+      repeating-linear-gradient(
+        180deg,
+        rgba(255, 255, 255, 0.08) 0px,
+        rgba(255, 255, 255, 0.08) 1px,
+        rgba(15, 23, 42, 0.03) 1px,
+        rgba(15, 23, 42, 0.03) 2px
+      ),
+      linear-gradient(
+        90deg,
+        #BCC4D0 0%,
+        #DDE2EA 24%,
+        #F7F9FC 44%,
+        #D5DCE6 72%,
+        #AEB7C5 100%
+      );
+    border: 1px solid #B7C0CE;
+    box-shadow:
+      0 10px 22px -8px rgba(15, 23, 42, 0.22),
+      0 2px 6px -1px rgba(15, 23, 42, 0.1),
+      inset 0 1px 0 rgba(255, 255, 255, 0.96),
+      inset 0 -1px 0 rgba(15, 23, 42, 0.14);
+  }
+
+  /* Cylindrical Brushed Graphite Titanium Handle (Dark Mode) */
+  .dark .handscroll-roller {
+    background-image:
+      repeating-linear-gradient(
+        180deg,
+        rgba(255, 255, 255, 0.03) 0px,
+        rgba(255, 255, 255, 0.03) 1px,
+        rgba(0, 0, 0, 0.14) 1px,
+        rgba(0, 0, 0, 0.14) 2px
+      ),
+      linear-gradient(
+        90deg,
+        #1B1F27 0%,
+        #2D3340 24%,
+        #464F61 44%,
+        #282E3A 72%,
+        #161920 100%
+      );
+    border: 1px solid #424B5C;
+    box-shadow:
+      0 12px 26px -8px rgba(0, 0, 0, 0.8),
+      0 3px 8px -1px rgba(0, 0, 0, 0.55),
+      inset 0 1px 0 rgba(255, 255, 255, 0.18),
+      inset 0 -1px 0 rgba(0, 0, 0, 0.65);
+  }
+
+  /* Machined Titanium Collar Ring Between Roller & Finial */
+  .handscroll-collar {
+    background: linear-gradient(
+      90deg,
+      #9CA6B5 0%,
+      #D8DEE8 45%,
+      #949EAE 100%
+    );
+    border-left: 1px solid #96A0B0;
+    border-right: 1px solid #96A0B0;
+  }
+
+  .dark .handscroll-collar {
+    background: linear-gradient(
+      90deg,
+      #151820 0%,
+      #3B4354 45%,
+      #14171E 100%
+    );
+    border-left: 1px solid #3A4252;
+    border-right: 1px solid #3A4252;
+  }
+
+  /* Turned Bead-Blasted Alloy Finial Caps (轴头) — No Gold/Bronze/Yellow */
+  .handscroll-finial {
+    background: linear-gradient(
+      90deg,
+      #99A3B2 0%,
+      #C8D0DC 36%,
+      #E6EBF2 48%,
+      #B3BCCB 76%,
+      #8D97A7 100%
+    );
+    border: 1px solid #9AA4B4;
+    box-shadow:
+      0 4px 10px -2px rgba(15, 23, 42, 0.2),
+      inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  }
+
+  .dark .handscroll-finial {
+    background: linear-gradient(
+      90deg,
+      #161920 0%,
+      #2A303D 36%,
+      #3F4758 48%,
+      #242934 76%,
+      #13161C 100%
+    );
+    border: 1px solid #3D4555;
+    box-shadow:
+      0 6px 14px -2px rgba(0, 0, 0, 0.72),
+      inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  }
+}

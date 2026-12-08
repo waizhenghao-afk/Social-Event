@@ -261,6 +261,9 @@ export const adminService = {
       reason: app.purpose ?? app.reason ?? 'Submitted organiser verification application.',
       supportingInfo: app.supportingInfo,
       supportingDocumentName: app.documentName,
+      supportingDocumentUrl: app.supportingDocumentUrl,
+      supportingDocumentSize: app.supportingDocumentSize,
+      supportingDocumentType: app.supportingDocumentType,
       status: app.status,
       submittedAt: app.submittedAt || new Date().toISOString(),
       rejectionReason: app.rejectionReason,
@@ -895,4 +898,5 @@ export const adminService = {
     return apiRequest<AdminActivityLogItem[]>('/admin/activity');
   },
 };
+
 

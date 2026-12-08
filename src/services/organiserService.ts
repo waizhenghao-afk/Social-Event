@@ -13,6 +13,29 @@ import { adminService } from './adminService';
 import { eventService } from './eventService';
 import { registrationService } from './registrationService';
 
+/**
+ * Session-scoped in-memory registry holding temporary object URLs for uploaded endorsement files.
+ * Keeps large binary files out of localStorage while allowing same-session preview & admin inspection
+ * until the Java backend exposes a permanent multipart file storage endpoint.
+ */
+const sessionEndorsementFiles = new Map<
+  string,
+  {
+    file: File;
+    objectUrl: string;
+  }
+>();
+
+function registerSessionEndorsementFile(applicationKey: string, file: File): string {
+  const existing = sessionEndorsementFiles.get(applicationKey);
+  if (existing) {
+    URL.revokeObjectURL(existing.objectUrl);
+  }
+  const objectUrl = URL.createObjectURL(file);
+  sessionEndorsementFiles.set(applicationKey, { file, objectUrl });
+  return objectUrl;
+}
+
 async function resolveCurrentOrganiser(passedUser?: User | null): Promise<User> {
   if (passedUser) {
     if (passedUser.role !== 'ORGANISER' || passedUser.organiserStatus !== 'APPROVED') {
@@ -77,15 +100,56 @@ async function isEventOwnedByOrganiser(
 }
 
 export const organiserService = {
+  /**
+   * Prepared service abstraction for future Java REST API multipart/form-data document upload.
+   * Currently retains the File in browser session memory when the Java endpoint is unavailable.
+   */
+  async prepareEndorsementDocument(
+    file: File,
+    ownerKey: string
+  ): Promise<{
+    documentName: string;
+    supportingDocumentUrl: string;
+    supportingDocumentSize: number;
+    supportingDocumentType: string;
+    isSessionOnly: boolean;
+  }> {
+    const sessionUrl = registerSessionEndorsementFile(ownerKey, file);
+    return {
+      documentName: file.name,
+      supportingDocumentUrl: sessionUrl,
+      supportingDocumentSize: file.size,
+      supportingDocumentType: file.type || 'application/octet-stream',
+      isSessionOnly: true,
+    };
+  },
+
   async apply(
     payload: ApplyOrganiserRequest,
     currentUser?: User | null
   ): Promise<OrganiserApplication> {
+    const userId = currentUser?.id ?? getMockUserIdFromToken() ?? `anon_${Date.now()}`;
+    const uploadedMeta = payload.endorsementFile
+      ? await this.prepareEndorsementDocument(payload.endorsementFile, userId)
+      : null;
+
+    const resolvedDocName =
+      uploadedMeta?.documentName ?? payload.documentName?.trim() ?? undefined;
+    const resolvedDocUrl =
+      uploadedMeta?.supportingDocumentUrl ?? payload.supportingDocumentUrl?.trim() ?? undefined;
+    const resolvedDocSize =
+      uploadedMeta?.supportingDocumentSize ?? payload.supportingDocumentSize;
+    const resolvedDocType =
+      uploadedMeta?.supportingDocumentType ?? payload.supportingDocumentType;
+
     if (USE_MOCK_API) {
-      const userId = currentUser?.id ?? getMockUserIdFromToken() ?? '';
       let createdApp: OrganiserApplication;
       try {
-        createdApp = await mockBackend.applyAsOrganiser(userId, payload);
+        createdApp = await mockBackend.applyAsOrganiser(userId, {
+          ...payload,
+          documentName: resolvedDocName,
+          supportingDocumentUrl: resolvedDocUrl,
+        });
       } catch {
         createdApp = {
           id: `app_${Date.now()}`,
@@ -101,7 +165,10 @@ export const organiserService = {
           advisorEmail: payload.advisorEmail,
           reason: (payload.reason ?? payload.purpose ?? '').trim(),
           supportingInfo: payload.supportingInfo?.trim(),
-          supportingDocumentUrl: payload.supportingDocumentUrl?.trim(),
+          supportingDocumentUrl: resolvedDocUrl,
+          supportingDocumentSize: resolvedDocSize,
+          supportingDocumentType: resolvedDocType,
+          documentName: resolvedDocName,
           status: 'PENDING',
           submittedAt: new Date().toISOString(),
         };
@@ -111,13 +178,18 @@ export const organiserService = {
         ...createdApp,
         organisationName: payload.organisationName.trim(),
         organisationType: payload.organisationType ?? createdApp.organisationType,
+        position: payload.position ?? createdApp.position,
         positionTitle: payload.positionTitle ?? createdApp.positionTitle,
         advisorName: payload.advisorName ?? createdApp.advisorName,
         advisorEmail: payload.advisorEmail ?? createdApp.advisorEmail,
+        purpose: (payload.purpose ?? payload.reason ?? '').trim(),
         reason: (payload.reason ?? payload.purpose ?? '').trim(),
         supportingInfo: payload.supportingInfo?.trim() ?? createdApp.supportingInfo,
-        supportingDocumentUrl:
-          payload.supportingDocumentUrl?.trim() ?? createdApp.supportingDocumentUrl,
+        contactInfo: payload.contactInfo?.trim() ?? createdApp.contactInfo,
+        documentName: resolvedDocName ?? createdApp.documentName,
+        supportingDocumentUrl: resolvedDocUrl ?? createdApp.supportingDocumentUrl,
+        supportingDocumentSize: resolvedDocSize ?? createdApp.supportingDocumentSize,
+        supportingDocumentType: resolvedDocType ?? createdApp.supportingDocumentType,
         status: 'PENDING',
         submittedAt: new Date().toISOString(),
         rejectionReason: undefined,
@@ -127,9 +199,17 @@ export const organiserService = {
       return normalized;
     }
 
+    // Compatible with existing Java JSON /organiser/apply endpoint while sending document metadata
+    const { endorsementFile: _unusedFile, ...jsonSafePayload } = payload;
     return apiRequest<OrganiserApplication>('/organiser/apply', {
       method: 'POST',
-      body: JSON.stringify(payload),
+      body: JSON.stringify({
+        ...jsonSafePayload,
+        documentName: resolvedDocName,
+        supportingDocumentUrl: resolvedDocUrl,
+        supportingDocumentSize: resolvedDocSize,
+        supportingDocumentType: resolvedDocType,
+      }),
     });
   },
 
@@ -137,7 +217,16 @@ export const organiserService = {
     if (USE_MOCK_API) {
       const userId = userIdOverride ?? getMockUserIdFromToken() ?? '';
       const adminRecord = userId ? adminService.getLatestApplicationForUser(userId) : null;
-      if (adminRecord) return adminRecord;
+      if (adminRecord) {
+        return {
+          ...adminRecord,
+          purpose: adminRecord.reason,
+          documentName: adminRecord.supportingDocumentName,
+          supportingDocumentUrl: adminRecord.supportingDocumentUrl,
+          supportingDocumentSize: adminRecord.supportingDocumentSize,
+          supportingDocumentType: adminRecord.supportingDocumentType,
+        };
+      }
       return mockBackend.getMyOrganiserApplication(userId);
     }
     return apiRequest<OrganiserApplication | null>('/organiser/application/me');
@@ -362,5 +451,3 @@ export const organiserService = {
     return registrationService.getRegistrationsForEvents(myEvents.map((e) => e.id));
   },
 };
-
-

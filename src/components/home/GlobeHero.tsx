@@ -1,6 +1,6 @@
 ﻿import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, Map as MapIcon } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
 import {
   CAMPUS_LAT_SCALE,
@@ -19,6 +19,7 @@ import {
 } from '../../data/globeNodes';
 import { Event } from '../../types/event';
 import { GlobeEventCard } from './GlobeEventCard';
+import { HandscrollCampusStage, HeroScrollPhase } from './HandscrollCampusStage';
 
 interface GlobeHeroProps {
   events: Event[];
@@ -124,29 +125,32 @@ function projectCampusUV(
   return projectSphereLocal(latDeg, lonDeg, yawRad, tiltRad, GLOBE_RADIUS + altitude);
 }
 
-function subdivideUVRing(ring: Array<[number, number]>, maxStep = 2.6): Array<[number, number]> {
+function subdividePolygonRing(
+  points: Array<[number, number]>,
+  maxStep = 1.6
+): Array<[number, number]> {
   const result: Array<[number, number]> = [];
-  for (let i = 0; i < ring.length; i++) {
-    const [u1, v1] = ring[i];
-    const [u2, v2] = ring[(i + 1) % ring.length];
-    const span = Math.hypot(u2 - u1, v2 - v1);
-    const steps = Math.max(1, Math.ceil(span / maxStep));
+  for (let i = 0; i < points.length; i++) {
+    const [u1, v1] = points[i];
+    const [u2, v2] = points[(i + 1) % points.length];
+    const dist = Math.hypot(u2 - u1, v2 - v1);
+    const steps = Math.max(1, Math.ceil(dist / maxStep));
     for (let s = 0; s < steps; s++) {
       const f = s / steps;
-      result.push([u1 + (u2 - u1) * f, v1 + (v2 - v1) * f]);
+      result.push([lerp(u1, u2, f), lerp(v1, v2, f)]);
     }
   }
   return result;
 }
 
-const SUBDIVIDED_TERRAIN = UM_CAMPUS_TERRAIN.map((poly) => ({
-  ...poly,
-  ring: subdivideUVRing(poly.points, 2.5),
+const SUBDIVIDED_TERRAIN = UM_CAMPUS_TERRAIN.map((layer) => ({
+  ...layer,
+  ring: subdividePolygonRing(layer.points, 1.5),
 }));
 
 function clipPolygonToFrontHemisphere(points: Vec3[]): Vec3[] {
-  if (points.length === 0) return [];
   const output: Vec3[] = [];
+  if (points.length === 0) return output;
 
   for (let i = 0; i < points.length; i++) {
     const current = points[i];
@@ -606,8 +610,13 @@ export const GlobeHero: React.FC<GlobeHeroProps> = ({ events, onExploreClick }) 
   const yawRef = useRef<number>(INITIAL_PLANET_YAW_RAD);
   const themeMixRef = useRef<number>(theme === 'dark' ? 1 : 0);
   const isDraggingRef = useRef<boolean>(false);
+  const pointerDownPosRef = useRef<{ x: number; y: number } | null>(null);
+  const didDragMoveRef = useRef<boolean>(false);
   const lastPointerXRef = useRef<number>(0);
+  const phaseTimerRef = useRef<number | null>(null);
+  const rafRef = useRef<number | null>(null);
 
+  const [scrollPhase, setScrollPhase] = useState<HeroScrollPhase>('globe');
   const [isGlobeHovered, setIsGlobeHovered] = useState(false);
   const [hoveredCardId, setHoveredCardId] = useState<string | null>(null);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState<boolean>(() => {
@@ -623,7 +632,15 @@ export const GlobeHero: React.FC<GlobeHeroProps> = ({ events, onExploreClick }) 
     const mediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
     const handleChange = (e: MediaQueryListEvent) => setPrefersReducedMotion(e.matches);
     mediaQuery.addEventListener('change', handleChange);
-    return () => mediaQuery.removeEventListener('change', handleChange);
+    return () => {
+      mediaQuery.removeEventListener('change', handleChange);
+      if (phaseTimerRef.current !== null) {
+        window.clearTimeout(phaseTimerRef.current);
+      }
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+      }
+    };
   }, []);
 
   const eventMap = useMemo(() => {
@@ -633,9 +650,54 @@ export const GlobeHero: React.FC<GlobeHeroProps> = ({ events, onExploreClick }) 
   }, [events]);
 
   const liveEventCount = events.length > 0 ? events.length : 18;
-  const isRotationPaused = isGlobeHovered || hoveredCardId !== null;
+  const isScrollModeActive = scrollPhase !== 'globe';
+  const isRotationPaused = isGlobeHovered || hoveredCardId !== null || isScrollModeActive;
+
+  const handleUnrollScroll = () => {
+    if (scrollPhase !== 'globe') return;
+    if (phaseTimerRef.current !== null) {
+      window.clearTimeout(phaseTimerRef.current);
+    }
+    if (rafRef.current !== null) {
+      window.cancelAnimationFrame(rafRef.current);
+    }
+
+    if (prefersReducedMotion) {
+      setScrollPhase('scroll');
+      return;
+    }
+
+    setScrollPhase('unfolding');
+    // Double-rAF guarantees the initial closed roller frame paints before GPU transition starts
+    rafRef.current = window.requestAnimationFrame(() => {
+      rafRef.current = window.requestAnimationFrame(() => {
+        setScrollPhase('scroll');
+      });
+    });
+  };
+
+  const handleCollapseToGlobe = () => {
+    if (scrollPhase === 'globe') return;
+    if (phaseTimerRef.current !== null) {
+      window.clearTimeout(phaseTimerRef.current);
+    }
+    if (rafRef.current !== null) {
+      window.cancelAnimationFrame(rafRef.current);
+    }
+
+    if (prefersReducedMotion) {
+      setScrollPhase('globe');
+      return;
+    }
+
+    setScrollPhase('collapsing');
+    phaseTimerRef.current = window.setTimeout(() => {
+      setScrollPhase('globe');
+    }, 760);
+  };
 
   useEffect(() => {
+    if (isScrollModeActive) return;
     let animationFrameId = 0;
 
     const renderFrame = () => {
@@ -894,22 +956,44 @@ export const GlobeHero: React.FC<GlobeHeroProps> = ({ events, onExploreClick }) 
 
     animationFrameId = window.requestAnimationFrame(renderFrame);
     return () => window.cancelAnimationFrame(animationFrameId);
-  }, [isRotationPaused, prefersReducedMotion, theme]);
+  }, [isRotationPaused, isScrollModeActive, prefersReducedMotion, theme]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).closest('button')) return;
     isDraggingRef.current = true;
+    didDragMoveRef.current = false;
+    pointerDownPosRef.current = { x: e.clientX, y: e.clientY };
     lastPointerXRef.current = e.clientX;
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!isDraggingRef.current) return;
+    if (pointerDownPosRef.current) {
+      const dist = Math.hypot(
+        e.clientX - pointerDownPosRef.current.x,
+        e.clientY - pointerDownPosRef.current.y
+      );
+      if (dist >= 6) {
+        didDragMoveRef.current = true;
+      }
+    }
     const deltaX = e.clientX - lastPointerXRef.current;
     lastPointerXRef.current = e.clientX;
     yawRef.current += deltaX * 0.008;
   };
 
-  const handlePointerUp = () => {
+  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const wasTapOrClick =
+      isDraggingRef.current &&
+      !didDragMoveRef.current &&
+      !(e.target as HTMLElement).closest('button');
+
     isDraggingRef.current = false;
+    pointerDownPosRef.current = null;
+
+    if (wasTapOrClick && scrollPhase === 'globe') {
+      handleUnrollScroll();
+    }
   };
 
   const visibleMobileNodes = useMemo(
@@ -918,7 +1002,7 @@ export const GlobeHero: React.FC<GlobeHeroProps> = ({ events, onExploreClick }) 
   );
 
   return (
-    <section className="relative flex min-h-screen flex-col items-center justify-between overflow-hidden px-4 pb-10 pt-12 sm:px-6 sm:pt-14">
+    <section className="relative flex min-h-screen flex-col items-center justify-between overflow-x-clip px-4 pb-10 pt-12 sm:px-6 sm:pt-14">
       {/* Top Editorial Header */}
       <div className="mx-auto flex max-w-3xl flex-col items-center text-center">
         <div className="inline-flex items-center gap-2 rounded-full border border-[#D5DAE2] bg-white px-3.5 py-1.5 text-xs font-medium text-[#6E6E73] shadow-card dark:border-[#2E3746] dark:bg-[#151921] dark:text-[#9CA3AF]">
@@ -936,160 +1020,196 @@ export const GlobeHero: React.FC<GlobeHeroProps> = ({ events, onExploreClick }) 
         </p>
       </div>
 
-      {/* Centerpiece Full-Globe 3D Universiti Malaya Campus + Synchronized Event Cards */}
-      <div className="relative my-2 flex w-full max-w-[860px] flex-col items-center">
-        <div
-          onMouseEnter={() => setIsGlobeHovered(true)}
-          onMouseLeave={() => {
-            setIsGlobeHovered(false);
-            isDraggingRef.current = false;
-          }}
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          onPointerCancel={handlePointerUp}
-          className="relative aspect-[860/460] max-h-[460px] min-h-[290px] w-full cursor-grab select-none active:cursor-grabbing"
-          aria-label="Interactive Full-Globe 3D Universiti Malaya Campus Map"
-        >
-          <canvas ref={canvasRef} className="h-full w-full" />
+      {/* Centerpiece Stage: Smooth GPU Handoff Between 3D Globe and Unfolding Handscroll */}
+      <div className="relative my-2 flex w-full flex-col items-center justify-center">
+        {/* State A: Original 3D Universiti Malaya Globe + Synchronized Liquid Glass Cards */}
+        {!isScrollModeActive && (
+          <div className="relative flex w-full max-w-[860px] flex-col items-center">
+            <div
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  handleUnrollScroll();
+                }
+              }}
+              onMouseEnter={() => setIsGlobeHovered(true)}
+              onMouseLeave={() => {
+                setIsGlobeHovered(false);
+                isDraggingRef.current = false;
+              }}
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerUp}
+              onPointerCancel={() => {
+                isDraggingRef.current = false;
+                pointerDownPosRef.current = null;
+              }}
+              className="relative aspect-[860/460] max-h-[460px] min-h-[290px] w-full cursor-pointer select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#15803D]/40 active:cursor-grabbing"
+              aria-label="Interactive Full-Globe 3D Universiti Malaya Campus Map — click or tap to unroll the real UM campus scroll"
+            >
+              <canvas ref={canvasRef} className="h-full w-full" />
 
-          {/* Synchronized Curved Connectors Growing Outward From Each Campus Precinct Dot */}
-          <svg
-            viewBox={`0 0 ${STAGE_WIDTH} ${STAGE_HEIGHT}`}
-            className="pointer-events-none absolute inset-0 hidden h-full w-full md:block"
-            aria-hidden="true"
-          >
-            {syncNodes.map((item) => {
-              if (item.lineProgress <= 0.01) return null;
+              {/* Synchronized Curved Connectors Growing Outward From Each Campus Precinct Dot */}
+              <svg
+                viewBox={`0 0 ${STAGE_WIDTH} ${STAGE_HEIGHT}`}
+                className="pointer-events-none absolute inset-0 hidden h-full w-full md:block"
+                aria-hidden="true"
+              >
+                {syncNodes.map((item) => {
+                  if (item.lineProgress <= 0.01) return null;
 
-              const anchor = QUADRANT_ANCHORS[item.node.quadrant];
-              const startX = item.x;
-              const startY = item.y;
-              const endX = anchor.cardAnchor.x;
-              const endY = anchor.cardAnchor.y;
+                  const anchor = QUADRANT_ANCHORS[item.node.quadrant];
+                  const startX = item.x;
+                  const startY = item.y;
+                  const endX = anchor.cardAnchor.x;
+                  const endY = anchor.cardAnchor.y;
 
-              const cp1X = startX + (anchor.side === 'left' ? -30 : 30);
-              const cp1Y = startY - (endY - startY) * 0.12;
-              const cp2X = endX + anchor.tangentDx;
-              const cp2Y = endY;
+                  const cp1X = startX + (anchor.side === 'left' ? -30 : 30);
+                  const cp1Y = startY - (endY - startY) * 0.12;
+                  const cp2X = endX + anchor.tangentDx;
+                  const cp2Y = endY;
 
-              const pathD = `M ${startX.toFixed(1)} ${startY.toFixed(1)} C ${cp1X.toFixed(
-                1
-              )} ${cp1Y.toFixed(1)}, ${cp2X.toFixed(1)} ${cp2Y.toFixed(1)}, ${endX} ${endY}`;
+                  const pathD = `M ${startX.toFixed(1)} ${startY.toFixed(1)} C ${cp1X.toFixed(
+                    1
+                  )} ${cp1Y.toFixed(1)}, ${cp2X.toFixed(1)} ${cp2Y.toFixed(1)}, ${endX} ${endY}`;
 
-              const strokeColor =
-                theme === 'dark' ? 'rgba(52, 211, 153, 0.5)' : 'rgba(21, 128, 61, 0.4)';
-              const endpointColor =
-                theme === 'dark' ? 'rgba(52, 211, 153, 0.92)' : 'rgba(21, 128, 61, 0.88)';
+                  const strokeColor =
+                    theme === 'dark' ? 'rgba(52, 211, 153, 0.5)' : 'rgba(21, 128, 61, 0.4)';
+                  const endpointColor =
+                    theme === 'dark' ? 'rgba(52, 211, 153, 0.92)' : 'rgba(21, 128, 61, 0.88)';
 
-              const dashOffset = 1 - item.lineProgress;
+                  const dashOffset = 1 - item.lineProgress;
 
-              return (
-                <g key={item.node.id} style={{ opacity: Math.min(1, item.lineProgress * 1.4) }}>
-                  <path
-                    d={pathD}
-                    pathLength={1}
-                    strokeDasharray="1"
-                    strokeDashoffset={dashOffset}
-                    fill="none"
-                    stroke={strokeColor}
-                    strokeWidth="1.4"
-                    strokeLinecap="round"
-                  />
-                  <circle cx={startX} cy={startY} r="2.5" fill={endpointColor} />
-                  {item.lineProgress > 0.88 && (
-                    <circle
-                      cx={endX}
-                      cy={endY}
-                      r="2.4"
-                      fill={endpointColor}
-                      style={{ opacity: (item.lineProgress - 0.88) / 0.12 }}
-                    />
-                  )}
-                </g>
-              );
-            })}
-          </svg>
+                  return (
+                    <g key={item.node.id} style={{ opacity: Math.min(1, item.lineProgress * 1.4) }}>
+                      <path
+                        d={pathD}
+                        pathLength={1}
+                        strokeDasharray="1"
+                        strokeDashoffset={dashOffset}
+                        fill="none"
+                        stroke={strokeColor}
+                        strokeWidth="1.4"
+                        strokeLinecap="round"
+                      />
+                      <circle cx={startX} cy={startY} r="2.5" fill={endpointColor} />
+                      {item.lineProgress > 0.88 && (
+                        <circle
+                          cx={endX}
+                          cy={endY}
+                          r="2.4"
+                          fill={endpointColor}
+                          style={{ opacity: (item.lineProgress - 0.88) / 0.12 }}
+                        />
+                      )}
+                    </g>
+                  );
+                })}
+              </svg>
 
-          {/* Desktop & Tablet Synchronized Event Cards */}
-          <div className="pointer-events-none absolute inset-0 hidden md:block">
-            {syncNodes.map((item) => {
-              if (item.cardProgress <= 0.01) return null;
+              {/* Desktop & Tablet Synchronized Event Cards */}
+              <div className="pointer-events-none absolute inset-0 hidden md:block">
+                {syncNodes.map((item) => {
+                  if (item.cardProgress <= 0.01) return null;
 
-              const anchor = QUADRANT_ANCHORS[item.node.quadrant];
-              const positionStyle: React.CSSProperties = {
-                width: `${anchor.widthPct}%`,
-                ...(anchor.leftPct !== undefined ? { left: `${anchor.leftPct}%` } : {}),
-                ...(anchor.rightPct !== undefined ? { right: `${anchor.rightPct}%` } : {}),
-                ...(anchor.topPct !== undefined ? { top: `${anchor.topPct}%` } : {}),
-                ...(anchor.bottomPct !== undefined ? { bottom: `${anchor.bottomPct}%` } : {}),
-              };
+                  const anchor = QUADRANT_ANCHORS[item.node.quadrant];
+                  const positionStyle: React.CSSProperties = {
+                    width: `${anchor.widthPct}%`,
+                    ...(anchor.leftPct !== undefined ? { left: `${anchor.leftPct}%` } : {}),
+                    ...(anchor.rightPct !== undefined ? { right: `${anchor.rightPct}%` } : {}),
+                    ...(anchor.topPct !== undefined ? { top: `${anchor.topPct}%` } : {}),
+                    ...(anchor.bottomPct !== undefined ? { bottom: `${anchor.bottomPct}%` } : {}),
+                  };
 
-              return (
-                <div key={item.node.id} style={positionStyle} className="absolute">
-                  <GlobeEventCard
-                    node={item.node}
-                    event={eventMap.get(item.node.eventId)}
-                    revealProgress={item.cardProgress}
-                    emergeOffset={anchor.emergeOffset}
-                    reducedMotion={prefersReducedMotion}
-                    onSelect={(eventId) => navigate(`/events/${eventId}`)}
-                    onHoverChange={(hovered) =>
-                      setHoveredCardId(hovered ? item.node.id : null)
-                    }
-                  />
-                </div>
-              );
-            })}
+                  return (
+                    <div key={item.node.id} style={positionStyle} className="absolute">
+                      <GlobeEventCard
+                        node={item.node}
+                        event={eventMap.get(item.node.eventId)}
+                        revealProgress={item.cardProgress}
+                        emergeOffset={anchor.emergeOffset}
+                        reducedMotion={prefersReducedMotion}
+                        onSelect={(eventId) => navigate(`/events/${eventId}`)}
+                        onHoverChange={(hovered) =>
+                          setHoveredCardId(hovered ? item.node.id : null)
+                        }
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Refined Geographical Identity Annotation + Unroll Handscroll Trigger */}
+            <div
+              aria-label="Campus Origin: Universiti Malaya, Pantai Valley, Kuala Lumpur"
+              className="mt-1 flex flex-col items-center text-center"
+            >
+              <div className="inline-flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-[#15803D] dark:text-[#34D399]">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#15803D] dark:bg-[#34D399]" />
+                <span>{UM_HUB_COORDINATES.caption}</span>
+              </div>
+
+              <p className="mt-1 font-display text-[13px] font-semibold tracking-[0.14em] text-[#1D1D1F] dark:text-[#F5F5F7]">
+                {UM_HUB_COORDINATES.institution}
+              </p>
+
+              <p className="mt-0.5 text-[11px] tabular-nums text-[#6E6E73] dark:text-[#9CA3AF]">
+                {UM_HUB_COORDINATES.city} <span className="mx-1.5 opacity-45">·</span>{' '}
+                {UM_HUB_COORDINATES.coordinatesLabel}
+              </p>
+
+              <button
+                type="button"
+                onClick={handleUnrollScroll}
+                className="surface-titanium surface-titanium-interactive mt-2.5 inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-xs font-medium text-[#1D1D1F] transition hover:border-[#15803D]/50 hover:text-[#15803D] focus:outline-none focus:ring-2 focus:ring-[#15803D]/35 dark:text-[#F5F5F7] dark:hover:border-[#34D399]/50 dark:hover:text-[#34D399]"
+              >
+                <MapIcon className="h-3.5 w-3.5 text-[#15803D] dark:text-[#34D399]" />
+                <span>Unroll UM Campus Map Scroll</span>
+              </button>
+            </div>
+
+            {/* Mobile Responsive Event Cards */}
+            <div className="mt-4 grid w-full grid-cols-1 gap-3 sm:grid-cols-3 md:hidden">
+              {visibleMobileNodes.map((item) => (
+                <GlobeEventCard
+                  key={item.node.id}
+                  node={item.node}
+                  event={eventMap.get(item.node.eventId)}
+                  revealProgress={1}
+                  emergeOffset={{ x: 0, y: 0 }}
+                  reducedMotion={prefersReducedMotion}
+                  onSelect={(eventId) => navigate(`/events/${eventId}`)}
+                  onHoverChange={(hovered) => setHoveredCardId(hovered ? item.node.id : null)}
+                  className="max-w-none"
+                />
+              ))}
+            </div>
           </div>
-        </div>
+        )}
 
-        {/* Refined Geographical Identity Annotation */}
-        <div
-          aria-label="Campus Origin: Universiti Malaya, Pantai Valley, Kuala Lumpur"
-          className="mt-1 flex flex-col items-center text-center"
-        >
-          <div className="inline-flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-[#15803D] dark:text-[#34D399]">
-            <span className="h-1.5 w-1.5 rounded-full bg-[#15803D] dark:bg-[#34D399]" />
-            <span>{UM_HUB_COORDINATES.caption}</span>
-          </div>
-
-          <p className="mt-1 font-display text-[13px] font-semibold tracking-[0.14em] text-[#1D1D1F] dark:text-[#F5F5F7]">
-            {UM_HUB_COORDINATES.institution}
-          </p>
-
-          <p className="mt-0.5 text-[11px] tabular-nums text-[#6E6E73] dark:text-[#9CA3AF]">
-            {UM_HUB_COORDINATES.city} <span className="mx-1.5 opacity-45">·</span>{' '}
-            {UM_HUB_COORDINATES.coordinatesLabel}
-          </p>
-        </div>
-
-        {/* Mobile Responsive Event Cards */}
-        <div className="mt-4 grid w-full grid-cols-1 gap-3 sm:grid-cols-3 md:hidden">
-          {visibleMobileNodes.map((item) => (
-            <GlobeEventCard
-              key={item.node.id}
-              node={item.node}
-              event={eventMap.get(item.node.eventId)}
-              revealProgress={1}
-              emergeOffset={{ x: 0, y: 0 }}
-              reducedMotion={prefersReducedMotion}
-              onSelect={(eventId) => navigate(`/events/${eventId}`)}
-              onHoverChange={(hovered) => setHoveredCardId(hovered ? item.node.id : null)}
-              className="max-w-none"
-            />
-          ))}
-        </div>
+        {/* State B: Persistent GPU-Accelerated Handscroll Stage */}
+        <HandscrollCampusStage
+          phase={scrollPhase}
+          events={events}
+          reducedMotion={prefersReducedMotion}
+          onCollapseToGlobe={handleCollapseToGlobe}
+          onSelectEvent={(eventId) => navigate(`/events/${eventId}`)}
+        />
       </div>
 
       {/* Bottom Feature Summary & Scroll Trigger */}
       <div className="mt-2 flex flex-col items-center gap-2.5 text-center">
         <p className="text-xs text-[#6E6E73] dark:text-[#9CA3AF]">
-          {isGlobeHovered
-            ? 'Campus map paused — drag to inspect UM landmarks or select an event'
+          {isScrollModeActive
+            ? 'Unrolled UM Pantai Valley map — click any green event marker or return to the 3D globe'
+            : isGlobeHovered
+            ? 'Click globe to unroll real UM campus map — or drag to inspect 3D landmarks'
             : hoveredCardId
             ? 'Event preview paused — click to open event details'
-            : 'AI-powered summaries • Personalised campus picks • Instant registration'}
+            : 'Click the globe to unroll UM campus map • Drag to rotate • Instant registration'}
         </p>
 
         <button

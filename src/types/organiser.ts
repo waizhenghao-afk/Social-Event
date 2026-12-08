@@ -19,6 +19,8 @@ export interface OrganiserApplication {
   reason?: string;
   supportingInfo?: string;
   supportingDocumentUrl?: string;
+  supportingDocumentSize?: number;
+  supportingDocumentType?: string;
   contactInfo?: string;
   documentName?: string;
   status: 'PENDING' | 'APPROVED' | 'REJECTED';
@@ -39,8 +41,12 @@ export interface ApplyOrganiserRequest {
   reason?: string;
   supportingInfo?: string;
   supportingDocumentUrl?: string;
+  supportingDocumentSize?: number;
+  supportingDocumentType?: string;
   contactInfo?: string;
   documentName?: string;
+  /** Temporary browser File reference retained until submission */
+  endorsementFile?: File | null;
 }
 
 export interface ReviewApplicationRequest {

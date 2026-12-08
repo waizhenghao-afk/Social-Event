@@ -21,6 +21,11 @@ export type EventSortOption =
   | 'recently-added'
   | 'most-popular';
 
+export type EventCoordinateSource =
+  | 'EVENT_EXPLICIT'
+  | 'VERIFIED_CAMPUS_LANDMARK'
+  | 'DEMO_CAMPUS_APPROXIMATE';
+
 export interface EventAgendaItem {
   time: string;
   title: string;
@@ -44,6 +49,9 @@ export interface Event {
   endDateTime: string;
   venue: string;
   venueLocationDetail?: string;
+  latitude?: number;
+  longitude?: number;
+  coordinateSource?: EventCoordinateSource;
   organiserId?: string;
   organiserName: string;
   societyName?: string;
@@ -115,6 +123,8 @@ export interface CreateOrUpdateEventRequest {
   category: Event['category'];
   venue: string;
   venueLocationDetail?: string;
+  latitude?: number;
+  longitude?: number;
   startDateTime: string;
   endDateTime: string;
   capacity: number;

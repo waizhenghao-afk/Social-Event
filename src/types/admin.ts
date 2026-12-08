@@ -32,6 +32,9 @@ export interface AdminOrganiserApplication {
   reason: string;
   supportingInfo?: string;
   supportingDocumentName?: string;
+  supportingDocumentUrl?: string;
+  supportingDocumentSize?: number;
+  supportingDocumentType?: string;
   status: OrganiserApplicationDecisionStatus;
   submittedAt: string;
   reviewedAt?: string;

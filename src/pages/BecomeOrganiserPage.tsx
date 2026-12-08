@@ -7,11 +7,16 @@ import {
   Award,
   CheckCircle2,
   Clock,
+  ExternalLink,
   FileText,
   RefreshCw,
   ShieldCheck,
   XCircle,
 } from 'lucide-react';
+import {
+  EndorsementFileUpload,
+  formatFileSize,
+} from '../components/organiser/EndorsementFileUpload';
 import { useAuth } from '../context/AuthContext';
 import { organiserService } from '../services/organiserService';
 import { OrganisationType, OrganiserApplication } from '../types/organiser';
@@ -38,7 +43,8 @@ export const BecomeOrganiserPage: React.FC = () => {
   const [position, setPosition] = useState('');
   const [supportingInfo, setSupportingInfo] = useState('');
   const [contactInfo, setContactInfo] = useState(user?.email ?? '');
-  const [documentName, setDocumentName] = useState('');
+  const [endorsementFile, setEndorsementFile] = useState<File | null>(null);
+  const [previousDocumentName, setPreviousDocumentName] = useState('');
 
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -85,7 +91,8 @@ export const BecomeOrganiserPage: React.FC = () => {
       setPosition(application.position ?? application.positionTitle ?? '');
       setSupportingInfo(application.supportingInfo ?? '');
       setContactInfo(application.contactInfo ?? user.email);
-      setDocumentName(
+      setEndorsementFile(null);
+      setPreviousDocumentName(
         (application.documentName ?? '') !== 'Not attached' ? (application.documentName ?? '') : ''
       );
     }
@@ -129,21 +136,29 @@ export const BecomeOrganiserPage: React.FC = () => {
 
     setIsSubmitting(true);
     try {
-      const created = await organiserService.apply({
-        organisationName: organisationName.trim(),
-        organisationType,
-        purpose: purpose.trim(),
-        position: position.trim(),
-        supportingInfo: supportingInfo.trim(),
-        contactInfo: contactInfo.trim(),
-        documentName: documentName.trim() || 'HEP Society Directory Reference',
-      });
+      const created = await organiserService.apply(
+        {
+          organisationName: organisationName.trim(),
+          organisationType,
+          purpose: purpose.trim(),
+          position: position.trim(),
+          supportingInfo: supportingInfo.trim(),
+          contactInfo: contactInfo.trim(),
+          documentName: endorsementFile
+            ? endorsementFile.name
+            : previousDocumentName || undefined,
+          endorsementFile,
+        },
+        user
+      );
 
       setApplication(created);
       setIsResubmitting(false);
       await refreshUser();
       setSubmissionConfirmation(
-        'Your organiser application has been submitted and queued for manual verification by a Universiti Malaya administrator.'
+        endorsementFile
+          ? `Your organiser application and endorsement file (${endorsementFile.name}) have been submitted for manual verification by a Universiti Malaya administrator.`
+          : 'Your organiser application has been submitted and queued for manual verification by a Universiti Malaya administrator.'
       );
     } catch (err) {
       setSubmitError(
@@ -244,7 +259,8 @@ export const BecomeOrganiserPage: React.FC = () => {
                           Applicant Role & Type
                         </p>
                         <p className="mt-1 text-sm font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
-                          {application.position} · {application.organisationType}
+                          {application.position ?? application.positionTitle ?? 'Committee'} ·{' '}
+                          {application.organisationType}
                         </p>
                       </div>
                       <div className="sm:col-span-2">
@@ -252,9 +268,38 @@ export const BecomeOrganiserPage: React.FC = () => {
                           Organisation Description
                         </p>
                         <p className="mt-1 leading-relaxed text-[#1D1D1F]/85 dark:text-[#F5F5F7]/85">
-                          {application.purpose}
+                          {application.purpose ?? application.reason}
                         </p>
                       </div>
+                      {application.documentName && (
+                        <div className="sm:col-span-2">
+                          <p className="font-semibold uppercase tracking-wider text-[#6E6E73] dark:text-[#9CA3AF]">
+                            Supporting Endorsement Document
+                          </p>
+                          <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#D4DAE3] bg-[#FAF9F6] px-3 py-1 font-mono text-[11px] text-[#1D1D1F] dark:border-[#2C3444] dark:bg-[#1C222D] dark:text-[#F5F5F7]">
+                              <FileText className="h-3.5 w-3.5 text-[#15803D] dark:text-[#34D399]" />
+                              <span>{application.documentName}</span>
+                              {application.supportingDocumentSize ? (
+                                <span className="text-[#6E6E73] dark:text-[#9CA3AF]">
+                                  ({formatFileSize(application.supportingDocumentSize)})
+                                </span>
+                              ) : null}
+                            </span>
+                            {application.supportingDocumentUrl && (
+                              <a
+                                href={application.supportingDocumentUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#15803D] hover:underline dark:text-[#34D399]"
+                              >
+                                <span>Open Preview</span>
+                                <ExternalLink className="h-3 w-3" />
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
@@ -541,25 +586,13 @@ export const BecomeOrganiserPage: React.FC = () => {
                     )}
                   </div>
 
-                  <div>
-                    <label
-                      htmlFor="doc-reference"
-                      className="block text-xs font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]"
-                    >
-                      Endorsement Letter or Reference Note (Optional)
-                    </label>
-                    <div className="relative mt-1.5">
-                      <FileText className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-[#6E6E73]" />
-                      <input
-                        id="doc-reference"
-                        type="text"
-                        value={documentName}
-                        onChange={(e) => setDocumentName(e.target.value)}
-                        placeholder="e.g., HEP_Endorsement_2026.pdf or Advisor Name"
-                        className="input-titanium w-full rounded-xl py-2.5 pl-10 pr-3.5 text-sm"
-                      />
-                    </div>
-                  </div>
+                  {/* Working File Upload for Endorsement Letter / Reference Note */}
+                  <EndorsementFileUpload
+                    selectedFile={endorsementFile}
+                    existingDocumentName={previousDocumentName}
+                    onFileChange={setEndorsementFile}
+                    disabled={isSubmitting}
+                  />
 
                   <div className="rounded-2xl border border-[#E5E5EA] bg-[#FAF9F6] p-4 text-xs leading-relaxed text-[#6E6E73] dark:border-[#272E3B] dark:bg-[#1C222D]/60 dark:text-[#9CA3AF]">
                     All organiser applications are reviewed manually by a HappenU administrator. You will continue to have full access to your student profile and event registrations during review.
@@ -596,4 +629,3 @@ export const BecomeOrganiserPage: React.FC = () => {
     </div>
   );
 };
-
