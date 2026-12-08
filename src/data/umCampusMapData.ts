@@ -36,26 +36,24 @@ export interface CampusEventCluster {
   events: Event[];
 }
 
-const DEFAULT_LIGHT_TILE_URL = 'https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png';
-const DEFAULT_DARK_TILE_URL = 'https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png';
 const DEFAULT_OSM_TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 
 /**
- * Configurable OpenStreetMap-based raster tile provider for Universiti Malaya (Kuala Lumpur).
- * Uses key-free CARTO Voyager / Dark Matter CDN tiles by default (never blocked by OSM 403
- * Referer policy) with standard OpenStreetMap as fallback.
+ * Configurable OpenStreetMap raster tile provider for Universiti Malaya (Kuala Lumpur).
+ * Uses key-free standard OpenStreetMap tiles (requires Referrer-Policy: strict-origin-when-cross-origin
+ * on HttpApiServer.java so browsers send the origin Referer header per OSM Tile Usage Policy).
  */
 export const UM_MAP_TILE_CONFIG = {
   lightUrlTemplate:
     import.meta.env.VITE_MAP_TILE_LIGHT_URL ??
     import.meta.env.VITE_MAP_TILE_URL_TEMPLATE ??
-    DEFAULT_LIGHT_TILE_URL,
+    DEFAULT_OSM_TILE_URL,
   darkUrlTemplate:
     import.meta.env.VITE_MAP_TILE_DARK_URL ??
     import.meta.env.VITE_MAP_TILE_URL_TEMPLATE ??
-    DEFAULT_DARK_TILE_URL,
+    DEFAULT_OSM_TILE_URL,
   fallbackUrlTemplate: DEFAULT_OSM_TILE_URL,
-  attribution: '© OpenStreetMap contributors © CARTO',
+  attribution: '© OpenStreetMap contributors',
   officialReferenceUrl: 'https://www.um.edu.my/campus-map',
   masterplanReferenceUrl: 'https://www.masterplan.um.edu.my/intro.php',
   defaultCenter: {
