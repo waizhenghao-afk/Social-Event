@@ -67,6 +67,18 @@ export const LoginPage: React.FC = () => {
 
         <div className="rounded-[28px] bg-gradient-to-b from-[#D2D8E2] via-[#E4E8EF] to-[#C8CFD9] p-[1px] shadow-[0_18px_44px_rgba(15,23,42,0.07)] dark:from-[#384152] dark:via-[#262C38] dark:to-[#1B2029] dark:shadow-[0_24px_54px_rgba(0,0,0,0.55)]">
           <div className="liquid-glass rounded-[27px] border-0 p-7 sm:p-9">
+            <div className="mb-4">
+              <img
+                src="/branding/happenu-logo-light.svg"
+                alt="HappenU"
+                className="h-7 w-auto select-none dark:hidden"
+              />
+              <img
+                src="/branding/happenu-logo-dark.svg"
+                alt="HappenU"
+                className="hidden h-7 w-auto select-none dark:block"
+              />
+            </div>
             <div className="inline-flex items-center gap-2 rounded-full border border-[#D4DAE3] bg-white px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#15803D] dark:border-[#2C3444] dark:bg-[#151921] dark:text-[#34D399]">
               <span>Universiti Malaya</span>
             </div>

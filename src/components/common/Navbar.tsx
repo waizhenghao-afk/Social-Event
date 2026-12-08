@@ -67,12 +67,16 @@ export const Navbar: React.FC<NavbarProps> = ({ revealOnScroll = false }) => {
           to="/"
           className="group flex items-center gap-2.5 rounded-full py-1 pl-1 pr-3 focus:outline-none focus:ring-2 focus:ring-[#15803D]/35 dark:focus:ring-[#34D399]/35"
         >
-          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#15803D] shadow-sm transition-transform duration-200 group-hover:scale-105 dark:bg-[#10B981]">
-            <span className="h-2.5 w-2.5 rounded-full bg-white" />
-          </span>
-          <span className="font-display text-[16px] font-bold tracking-tight text-[#1D1D1F] dark:text-[#F5F5F7]">
-            HappenU
-          </span>
+          <img
+            src="/branding/happenu-logo-light.svg"
+            alt="HappenU"
+            className="h-7 w-auto select-none dark:hidden"
+          />
+          <img
+            src="/branding/happenu-logo-dark.svg"
+            alt="HappenU"
+            className="hidden h-7 w-auto select-none dark:block"
+          />
         </Link>
 
         <nav

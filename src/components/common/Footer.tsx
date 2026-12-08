@@ -1,4 +1,4 @@
-import React from 'react';
+﻿import React from 'react';
 import { Link } from 'react-router-dom';
 
 export const Footer: React.FC = () => {
@@ -6,8 +6,16 @@ export const Footer: React.FC = () => {
     <footer className="mt-20 border-t border-titanium-border/80 bg-canvas">
       <div className="mx-auto flex max-w-[1176px] flex-col items-center justify-between gap-4 px-4 py-8 text-xs text-ink-secondary sm:flex-row sm:px-6">
         <div className="flex items-center gap-2.5">
-          <span className="h-2 w-2 rounded-full bg-brand-green" />
-          <span className="font-medium text-ink-primary">HappenU</span>
+          <img
+            src="/branding/happenu-logo-light.svg"
+            alt="HappenU"
+            className="h-5 w-auto select-none dark:hidden"
+          />
+          <img
+            src="/branding/happenu-logo-dark.svg"
+            alt="HappenU"
+            className="hidden h-5 w-auto select-none dark:block"
+          />
           <span>— Universiti Malaya Campus Event Discovery</span>
         </div>
 
