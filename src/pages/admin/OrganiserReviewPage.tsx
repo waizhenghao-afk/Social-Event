@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { adminService } from '../../services/adminService';
+import { API_BASE_URL, getAuthToken } from '../../services/apiClient';
 import {
   AdminOrganiserApplication,
   OrganiserApplicationDecisionStatus,
@@ -481,11 +482,38 @@ export const OrganiserReviewPage: React.FC = () => {
                       {selectedApplication.supportingInfo && (
                         <p>{selectedApplication.supportingInfo}</p>
                       )}
-                      {selectedApplication.supportingDocumentName && (
-                        <p className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-[#D4DAE3] bg-white px-3 py-1 font-mono text-[11px] text-[#1D1D1F] dark:border-[#2C3444] dark:bg-[#1C222D] dark:text-[#F5F5F7]">
-                          <FileText className="h-3 w-3 text-[#15803D] dark:text-[#34D399]" />
-                          <span>{selectedApplication.supportingDocumentName}</span>
-                        </p>
+                      {(selectedApplication.supportingDocumentName ||
+                        selectedApplication.supportingDocumentUrl) && (
+                        <div className="mt-2 flex flex-wrap items-center gap-2">
+                          {selectedApplication.supportingDocumentName && (
+                            <p className="inline-flex items-center gap-1.5 rounded-full border border-[#D4DAE3] bg-white px-3 py-1 font-mono text-[11px] text-[#1D1D1F] dark:border-[#2C3444] dark:bg-[#1C222D] dark:text-[#F5F5F7]">
+                              <FileText className="h-3 w-3 text-[#15803D] dark:text-[#34D399]" />
+                              <span>{selectedApplication.supportingDocumentName}</span>
+                            </p>
+                          )}
+                          {selectedApplication.supportingDocumentUrl && (() => {
+                            const rawUrl = selectedApplication.supportingDocumentUrl;
+                            const token = getAuthToken();
+                            let href = rawUrl;
+                            if (rawUrl.startsWith('/api/')) {
+                              const baseOrigin = API_BASE_URL.endsWith('/api')
+                                ? API_BASE_URL.slice(0, -4)
+                                : '';
+                              href = `${baseOrigin}${rawUrl}${token ? `?token=${encodeURIComponent(token)}` : ''}`;
+                            }
+                            return (
+                              <a
+                                href={href}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1.5 rounded-full bg-[#15803D] px-3 py-1 text-[11px] font-semibold text-white transition hover:bg-[#166534] dark:bg-[#10B981] dark:text-[#051B11] dark:hover:bg-[#34D399]"
+                              >
+                                <FileText className="h-3 w-3" />
+                                <span>View / Download Document</span>
+                              </a>
+                            );
+                          })()}
+                        </div>
                       )}
                     </div>
                   </div>

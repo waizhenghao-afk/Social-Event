@@ -18,9 +18,10 @@ build/
 *.class
 *.jar
 
-# Runtime generated data, reports & local IDE files
+# Runtime generated data, reports, uploads & local IDE files
 backend/data/
 backend/reports/
+backend/uploads/
 .idea/
 .vscode/
 *.iml

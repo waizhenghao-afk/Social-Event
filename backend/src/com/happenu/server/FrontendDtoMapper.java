@@ -104,6 +104,11 @@ public class FrontendDtoMapper {
         sb.append(",\"startTime\":").append(JsonUtil.quote(e.getStartTime()));
         sb.append(",\"endTime\":").append(JsonUtil.quote(e.getEndTime()));
         sb.append(",\"venue\":").append(JsonUtil.quote(e.getVenue()));
+        if (e.hasCoordinates()) {
+            sb.append(",\"latitude\":").append(e.getLatitude());
+            sb.append(",\"longitude\":").append(e.getLongitude());
+            sb.append(",\"coordinateSource\":").append(JsonUtil.quote(e.getCoordinateSource()));
+        }
         sb.append(",\"targetAudience\":").append(JsonUtil.quote(e.getTargetAudience()));
         sb.append(",\"organiserId\":").append(JsonUtil.quote(e.getHostUserId()));
         sb.append(",\"hostUserId\":").append(JsonUtil.quote(e.getHostUserId()));
@@ -193,12 +198,14 @@ public class FrontendDtoMapper {
         User applicant = app.getUserManager().findById(a.getUserId());
         String email = applicant == null ? "" : applicant.getEmail();
         String faculty = applicant == null ? "" : applicant.getFaculty();
+        String matric = applicant == null ? "" : applicant.getMatricNumber();
 
         StringBuilder sb = new StringBuilder("{");
         sb.append("\"id\":").append(JsonUtil.quote(a.getId()));
         sb.append(",\"userId\":").append(JsonUtil.quote(a.getUserId()));
         sb.append(",\"applicantName\":").append(JsonUtil.quote(a.getApplicantName()));
         sb.append(",\"applicantEmail\":").append(JsonUtil.quote(email));
+        sb.append(",\"matricNumber\":").append(JsonUtil.quote(matric));
         sb.append(",\"applicantFaculty\":").append(JsonUtil.quote(faculty));
         sb.append(",\"faculty\":").append(JsonUtil.quote(faculty));
         sb.append(",\"organisationName\":").append(JsonUtil.quote(a.getOrganisationName()));
@@ -210,6 +217,13 @@ public class FrontendDtoMapper {
         sb.append(",\"supportingDocumentUrl\":").append(JsonUtil.quote(a.getProofLink()));
         sb.append(",\"proofLink\":").append(JsonUtil.quote(a.getProofLink()));
         sb.append(",\"supportingDocumentName\":").append(JsonUtil.quote(a.getVerificationCodeRef()));
+        sb.append(",\"documentName\":").append(JsonUtil.quote(a.getVerificationCodeRef()));
+        if (a.getSupportingDocumentSize() > 0) {
+            sb.append(",\"supportingDocumentSize\":").append(a.getSupportingDocumentSize());
+        }
+        if (!a.getSupportingDocumentType().isEmpty()) {
+            sb.append(",\"supportingDocumentType\":").append(JsonUtil.quote(a.getSupportingDocumentType()));
+        }
         sb.append(",\"reason\":").append(JsonUtil.quote(a.getStatement()));
         sb.append(",\"purpose\":").append(JsonUtil.quote(a.getStatement()));
         sb.append(",\"statement\":").append(JsonUtil.quote(a.getStatement()));

@@ -24,6 +24,33 @@ public class Event {
     public static final String SAFETY_CAUTION = "CAUTION";
     public static final String SAFETY_HIGH_RISK = "HIGH_RISK";
 
+    public static final String COORD_EVENT_EXPLICIT = "EVENT_EXPLICIT";
+    public static final String COORD_VERIFIED_LANDMARK = "VERIFIED_CAMPUS_LANDMARK";
+    public static final String COORD_DEMO_APPROXIMATE = "DEMO_CAMPUS_APPROXIMATE";
+
+    // Plain parallel arrays for verified Universiti Malaya Pantai Valley landmarks (zero Collections)
+    private static final String[] UM_VENUE_KEYS = {
+        "fsktm", "computer science", "dewan tunku canselor", "dtc",
+        "perdanasiswa", "kps", "um arena", "sports centre",
+        "main library", "library", "chancellery", "canseleri",
+        "engineering", "fk ", "science", "law", "medicine", "ppum",
+        "kolej", "kk1", "kk2", "kk3", "kk4", "kk5", "kk6", "kk7", "kk8", "kk9", "kk10", "kk11", "kk12"
+    };
+    private static final double[] UM_VENUE_LATS = {
+        3.1282, 3.1282, 3.1213, 3.1213,
+        3.1219, 3.1219, 3.1147, 3.1147,
+        3.1206, 3.1206, 3.1209, 3.1209,
+        3.1180, 3.1180, 3.1228, 3.1239, 3.1137, 3.1137,
+        3.1246, 3.1246, 3.1251, 3.1254, 3.1242, 3.1235, 3.1260, 3.1266, 3.1271, 3.1231, 3.1276, 3.1285, 3.1292
+    };
+    private static final double[] UM_VENUE_LNGS = {
+        101.6505, 101.6505, 101.6562, 101.6562,
+        101.6552, 101.6552, 101.6584, 101.6584,
+        101.6536, 101.6536, 101.6538, 101.6538,
+        101.6565, 101.6565, 101.6530, 101.6512, 101.6534, 101.6534,
+        101.6525, 101.6525, 101.6520, 101.6518, 101.6528, 101.6532, 101.6510, 101.6508, 101.6502, 101.6540, 101.6498, 101.6494, 101.6489
+    };
+
     private final String id;
     private String title;
     private String description;
@@ -50,6 +77,9 @@ public class Event {
     private String safetyNotes;
     private int flagCount;
     private String imageUrl;
+    private double latitude;
+    private double longitude;
+    private String coordinateSource;
     private final String createdAt;
     private String updatedAt;
 
@@ -102,6 +132,7 @@ public class Event {
         this.imageUrl = "";
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
+        assignCampusCoordinatesFromVenue(venue);
     }
 
     public String getId() { return id; }
@@ -154,6 +185,37 @@ public class Event {
     public void setFlagCount(int flagCount) { this.flagCount = flagCount; }
     public String getImageUrl() { return imageUrl == null ? "" : imageUrl; }
     public void setImageUrl(String imageUrl) { this.imageUrl = imageUrl == null ? "" : imageUrl.trim(); }
+    public double getLatitude() { return latitude; }
+    public double getLongitude() { return longitude; }
+    public String getCoordinateSource() { return coordinateSource == null ? "" : coordinateSource; }
+    public boolean hasCoordinates() { return latitude != 0.0 || longitude != 0.0; }
+
+    public void setCoordinates(double latitude, double longitude, String source) {
+        this.latitude = latitude;
+        this.longitude = longitude;
+        this.coordinateSource = (source == null || source.trim().isEmpty()) ? COORD_EVENT_EXPLICIT : source.trim();
+    }
+
+    /**
+     * Resolves verified Universiti Malaya Pantai Valley coordinates from the venue text
+     * using plain parallel arrays (WIX1002 compliant — zero Collections).
+     */
+    public void assignCampusCoordinatesFromVenue(String venueText) {
+        String lower = venueText == null ? "" : venueText.toLowerCase();
+        for (int i = 0; i < UM_VENUE_KEYS.length; i++) {
+            if (lower.contains(UM_VENUE_KEYS[i])) {
+                this.latitude = UM_VENUE_LATS[i];
+                this.longitude = UM_VENUE_LNGS[i];
+                this.coordinateSource = COORD_VERIFIED_LANDMARK;
+                return;
+            }
+        }
+        // Fallback to central UM Pantai Valley campus coordinates
+        this.latitude = 3.1209;
+        this.longitude = 101.6538;
+        this.coordinateSource = COORD_DEMO_APPROXIMATE;
+    }
+
     public String getCreatedAt() { return createdAt; }
     public String getUpdatedAt() { return updatedAt; }
     public void setUpdatedAt(String updatedAt) { this.updatedAt = updatedAt; }
@@ -179,7 +241,8 @@ public class Event {
             String.valueOf(capacity), String.valueOf(registeredCount), String.valueOf(viewCount),
             hostUserId, hostDisplayName, String.valueOf(hostVerified), hostOrganisation,
             String.valueOf(priorityScore), status, createdAt, updatedAt,
-            safetyStatus, safetyNotes, String.valueOf(flagCount), getImageUrl()
+            safetyStatus, safetyNotes, String.valueOf(flagCount), getImageUrl(),
+            String.valueOf(latitude), String.valueOf(longitude), getCoordinateSource()
         };
         return TextCodec.joinFields(fields);
     }
@@ -213,6 +276,9 @@ public class Event {
         sb.append(",\"safetyStatus\":").append(JsonUtil.quote(safetyStatus));
         sb.append(",\"safetyNotes\":").append(JsonUtil.quote(safetyNotes));
         sb.append(",\"flagCount\":").append(flagCount);
+        sb.append(",\"latitude\":").append(latitude);
+        sb.append(",\"longitude\":").append(longitude);
+        sb.append(",\"coordinateSource\":").append(JsonUtil.quote(getCoordinateSource()));
         sb.append(",\"createdAt\":").append(JsonUtil.quote(createdAt));
         sb.append(",\"updatedAt\":").append(JsonUtil.quote(updatedAt));
         sb.append('}');

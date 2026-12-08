@@ -45,7 +45,7 @@ export async function apiRequest<T>(
   const token = getAuthToken();
   const headers = new Headers(options.headers);
 
-  if (!headers.has('Content-Type') && options.body) {
+  if (!headers.has('Content-Type') && options.body && !(options.body instanceof FormData)) {
     headers.set('Content-Type', 'application/json');
   }
   if (token) {
@@ -75,12 +75,25 @@ export async function apiRequest<T>(
     }
   }
 
-  if (!response.ok || (parsed && !parsed.success)) {
-    const errPayload = parsed as ApiErrorPayload | null;
+  const parsedAny = parsed as
+    | (ApiResponse<T> & { ok?: boolean })
+    | (ApiErrorPayload & { ok?: boolean; error?: { code?: string; message?: string } })
+    | null;
+
+  const isExplicitFailure =
+    parsedAny !== null &&
+    (parsedAny.success === false || parsedAny.ok === false);
+
+  if (!response.ok || isExplicitFailure) {
+    const errPayload = parsedAny as
+      | (ApiErrorPayload & { error?: { code?: string; message?: string } })
+      | null;
     throw new ApiClientError(
-      errPayload?.message ?? `Request failed with status ${response.status}.`,
+      errPayload?.message ??
+        errPayload?.error?.message ??
+        `Request failed with status ${response.status}.`,
       response.status,
-      errPayload?.errorCode
+      errPayload?.errorCode ?? errPayload?.error?.code
     );
   }
 

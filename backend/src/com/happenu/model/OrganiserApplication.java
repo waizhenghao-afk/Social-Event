@@ -25,9 +25,11 @@ public class OrganiserApplication {
     private String status;              // PENDING, APPROVED, REJECTED
     private String aiAssessment;        // AI-assisted summary for admin (human still decides)
     private String adminNotes;
-    private final String submittedAt;
+    private String submittedAt;
     private String reviewedAt;
     private String reviewedByAdminId;
+    private long supportingDocumentSize;
+    private String supportingDocumentType;
 
     public OrganiserApplication(String id, String userId, String applicantName,
                                 String organisationName, String roleInOrganisation,
@@ -50,6 +52,8 @@ public class OrganiserApplication {
         this.submittedAt = submittedAt;
         this.reviewedAt = reviewedAt == null ? "" : reviewedAt;
         this.reviewedByAdminId = reviewedByAdminId == null ? "" : reviewedByAdminId;
+        this.supportingDocumentSize = 0L;
+        this.supportingDocumentType = "";
     }
 
     public String getId() { return id; }
@@ -72,12 +76,17 @@ public class OrganiserApplication {
     public void setReviewedAt(String reviewedAt) { this.reviewedAt = reviewedAt == null ? "" : reviewedAt; }
     public String getReviewedByAdminId() { return reviewedByAdminId; }
     public void setReviewedByAdminId(String reviewedByAdminId) { this.reviewedByAdminId = reviewedByAdminId == null ? "" : reviewedByAdminId; }
+    public long getSupportingDocumentSize() { return supportingDocumentSize; }
+    public void setSupportingDocumentSize(long size) { this.supportingDocumentSize = size < 0 ? 0L : size; }
+    public String getSupportingDocumentType() { return supportingDocumentType == null ? "" : supportingDocumentType; }
+    public void setSupportingDocumentType(String type) { this.supportingDocumentType = type == null ? "" : type.trim(); }
 
     public String toFileLine() {
         String[] fields = {
             id, userId, applicantName, organisationName, roleInOrganisation,
             verificationCodeRef, pastTrackRecord, proofLink, statement, status,
-            aiAssessment, adminNotes, submittedAt, reviewedAt, reviewedByAdminId
+            aiAssessment, adminNotes, submittedAt, reviewedAt, reviewedByAdminId,
+            String.valueOf(supportingDocumentSize), getSupportingDocumentType()
         };
         return TextCodec.joinFields(fields);
     }

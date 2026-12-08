@@ -47,6 +47,8 @@ import java.util.concurrent.Executors;
  */
 public class HttpApiServer {
     private static final int MAX_BODY_BYTES = 65536;
+    private static final int MAX_UPLOAD_FILE_BYTES = 10 * 1024 * 1024;       // 10 MB max endorsement file
+    private static final int MAX_MULTIPART_BODY_BYTES = 10 * 1024 * 1024 + 512 * 1024; // 10.5 MB incl. headers
 
     private final HappenUApp app;
     private final int port;
@@ -221,7 +223,7 @@ public class HttpApiServer {
             return;
         }
         if (("PATCH".equals(method) || "PUT".equals(method))
-                && ("/api/users/me".equals(path) || "/api/users/profile".equals(path))) {
+                && ("/api/users/me".equals(path) || "/api/users/profile".equals(path) || "/api/auth/profile".equals(path))) {
             User me = app.requireAuthenticatedUser(token);
             KeyValuePair[] body = readJsonBody(ex);
             String fullName = firstNonEmpty(JsonUtil.getField(body, "fullName"), JsonUtil.getField(body, "name"));
@@ -664,7 +666,19 @@ public class HttpApiServer {
             return;
         }
 
-        // --- Optional Verified Organiser Applications ---
+        // --- Optional Verified Organiser Applications & Endorsement Upload ---
+        if ("POST".equals(method) && "/api/organiser-applications/upload".equals(path)) {
+            User uploader = app.requireAuthenticatedUser(token);
+            handleEndorsementUpload(ex, uploader);
+            return;
+        }
+        if ("GET".equals(method) && path.startsWith("/api/uploads/")) {
+            String effectiveToken = firstNonEmpty(token, JsonUtil.getField(query, "token"));
+            User actor = app.requireAuthenticatedUser(effectiveToken);
+            String filename = path.substring("/api/uploads/".length());
+            handleServeUploadFile(ex, actor, filename, null);
+            return;
+        }
         if ("POST".equals(method) && "/api/organiser-applications".equals(path)) {
             User applicant = app.requireAuthenticatedUser(token);
             KeyValuePair[] body = readJsonBody(ex);
@@ -699,6 +713,21 @@ public class HttpApiServer {
         if (path.startsWith("/api/admin/organiser-applications/")) {
             String remainder = path.substring("/api/admin/organiser-applications/".length());
             String[] parts = splitPath(remainder);
+            if (parts.length == 2 && "GET".equals(method) && "document".equals(parts[1])) {
+                String effectiveToken = firstNonEmpty(token, JsonUtil.getField(query, "token"));
+                User actor = app.requireAuthenticatedUser(effectiveToken);
+                OrganiserApplication targetApp = app.getApplicationManager().requireById(parts[0]);
+                if (!actor.canReviewApplications() && !targetApp.getUserId().equals(actor.getId())) {
+                    throw new UnauthorizedActionException("Only administrators or the submitting student may access this endorsement document.");
+                }
+                String docUrl = targetApp.getProofLink();
+                if (docUrl == null || !docUrl.startsWith("/api/uploads/")) {
+                    throw new EntityNotFoundException("No uploaded endorsement document is stored on disk for this application.");
+                }
+                String filename = docUrl.substring("/api/uploads/".length());
+                handleServeUploadFile(ex, actor, filename, targetApp.getVerificationCodeRef());
+                return;
+            }
             if (parts.length == 2 && "POST".equals(method)) {
                 User admin = requireAdmin(token);
                 String appId = parts[0];
@@ -725,8 +754,9 @@ public class HttpApiServer {
                     KeyValuePair[] body = readJsonBody(ex);
                     String approveRaw = JsonUtil.getField(body, "approve");
                     if (approveRaw == null) throw new InvalidInputException("Field 'approve' (true or false) is required.");
+                    String reason = firstNonEmpty(JsonUtil.getField(body, "rejectionReason"), JsonUtil.getField(body, "adminNotes"));
                     OrganiserApplication reviewed = app.reviewOrganiserApplication(
-                            admin, appId, Boolean.parseBoolean(approveRaw), JsonUtil.getField(body, "adminNotes"));
+                            admin, appId, Boolean.parseBoolean(approveRaw), reason);
                     sendOk(ex, 200, FrontendDtoMapper.toApplicationJson(reviewed, app));
                     return;
                 }
@@ -862,8 +892,26 @@ public class HttpApiServer {
                 capacity
         );
         String img = JsonUtil.getField(body, "imageUrl");
+        boolean dirty = false;
         if (img != null && !img.trim().isEmpty()) {
             created.setImageUrl(img);
+            dirty = true;
+        }
+        String latRaw = JsonUtil.getField(body, "latitude");
+        String lngRaw = JsonUtil.getField(body, "longitude");
+        if (latRaw != null && !latRaw.trim().isEmpty() && lngRaw != null && !lngRaw.trim().isEmpty()) {
+            try {
+                double lat = Double.parseDouble(latRaw.trim());
+                double lng = Double.parseDouble(lngRaw.trim());
+                if (lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+                    created.setCoordinates(lat, lng, JsonUtil.getField(body, "coordinateSource"));
+                    dirty = true;
+                }
+            } catch (NumberFormatException ignored) {
+                // Keep auto-resolved UM landmark coordinates
+            }
+        }
+        if (dirty) {
             app.getFileManager().saveEvents(app.getEventManager().getAllEvents());
         }
         return created;
@@ -877,21 +925,49 @@ public class HttpApiServer {
         String startTime = extractTimePart(JsonUtil.getField(body, "startTime"), JsonUtil.getField(body, "startDateTime"), null);
         String endTime = extractTimePart(JsonUtil.getField(body, "endTime"), JsonUtil.getField(body, "endDateTime"), null);
         String deadline = extractDatePart(JsonUtil.getField(body, "registrationDeadline"), null);
+        String venue = JsonUtil.getField(body, "venue");
 
-        return app.updateEvent(
+        Event updated = app.updateEvent(
                 actor, eventId,
                 JsonUtil.getField(body, "title"),
                 JsonUtil.getField(body, "description"),
                 JsonUtil.getField(body, "category"),
                 JsonUtil.getField(body, "communityIntent"),
                 eventDate, startTime, endTime,
-                JsonUtil.getField(body, "venue"),
+                venue,
                 JsonUtil.getField(body, "targetAudience"),
                 deadline,
                 JsonUtil.getField(body, "registrationInfo"),
                 capObj,
                 JsonUtil.getField(body, "status")
         );
+        boolean dirty = false;
+        String img = JsonUtil.getField(body, "imageUrl");
+        if (img != null && !img.trim().isEmpty()) {
+            updated.setImageUrl(img);
+            dirty = true;
+        }
+        String latRaw = JsonUtil.getField(body, "latitude");
+        String lngRaw = JsonUtil.getField(body, "longitude");
+        if (latRaw != null && !latRaw.trim().isEmpty() && lngRaw != null && !lngRaw.trim().isEmpty()) {
+            try {
+                double lat = Double.parseDouble(latRaw.trim());
+                double lng = Double.parseDouble(lngRaw.trim());
+                if (lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+                    updated.setCoordinates(lat, lng, JsonUtil.getField(body, "coordinateSource"));
+                    dirty = true;
+                }
+            } catch (NumberFormatException ignored) {
+                // Ignore invalid coordinates
+            }
+        } else if (venue != null && !venue.trim().isEmpty()) {
+            updated.assignCampusCoordinatesFromVenue(venue);
+            dirty = true;
+        }
+        if (dirty) {
+            app.getFileManager().saveEvents(app.getEventManager().getAllEvents());
+        }
+        return updated;
     }
 
     private OrganiserApplication createApplicationFromFlexibleBody(User applicant, KeyValuePair[] body) throws Exception {
@@ -908,7 +984,26 @@ public class HttpApiServer {
                 JsonUtil.getField(body, "statement"),
                 firstNonEmpty(JsonUtil.getField(body, "reason"), JsonUtil.getField(body, "purpose"))
         );
-        return app.applyForVerification(applicant, orgName, role, ref, track, proof, stmt);
+        OrganiserApplication created = app.applyForVerification(applicant, orgName, role, ref, track, proof, stmt);
+        String sizeRaw = JsonUtil.getField(body, "supportingDocumentSize");
+        String typeRaw = JsonUtil.getField(body, "supportingDocumentType");
+        boolean dirty = false;
+        if (sizeRaw != null && !sizeRaw.trim().isEmpty()) {
+            try {
+                created.setSupportingDocumentSize(Long.parseLong(sizeRaw.trim()));
+                dirty = true;
+            } catch (NumberFormatException ignored) {
+                // Ignore malformed size
+            }
+        }
+        if (typeRaw != null && !typeRaw.trim().isEmpty()) {
+            created.setSupportingDocumentType(typeRaw.trim());
+            dirty = true;
+        }
+        if (dirty) {
+            app.getFileManager().saveApplications(app.getApplicationManager().getAllApplications());
+        }
+        return created;
     }
 
     private User requireAdmin(String token) throws Exception {
@@ -1080,10 +1175,241 @@ public class HttpApiServer {
 
     private void addCorsAndSecurityHeaders(HttpExchange ex) {
         addSecurityHeaders(ex);
-        ex.getResponseHeaders().set("Access-Control-Allow-Origin", "*");
+        String origin = ex.getRequestHeaders().getFirst("Origin");
+        if (origin != null && (origin.equals("http://localhost:5173")
+                || origin.equals("http://localhost:4173")
+                || origin.startsWith("http://localhost:")
+                || origin.startsWith("http://127.0.0.1:"))) {
+            ex.getResponseHeaders().set("Access-Control-Allow-Origin", origin);
+            ex.getResponseHeaders().set("Vary", "Origin");
+        } else {
+            ex.getResponseHeaders().set("Access-Control-Allow-Origin", "*");
+        }
         ex.getResponseHeaders().set("Access-Control-Allow-Methods", "GET, POST, PATCH, PUT, DELETE, OPTIONS");
         ex.getResponseHeaders().set("Access-Control-Allow-Headers", "Content-Type, Authorization");
         ex.getResponseHeaders().set("Content-Type", "application/json; charset=UTF-8");
+    }
+
+    // --- Pure-Java Multipart/Form-Data Endorsement Upload & Download (Zero External Libraries) ---
+
+    private void handleEndorsementUpload(HttpExchange ex, User uploader) throws Exception {
+        String contentType = ex.getRequestHeaders().getFirst("Content-Type");
+        if (contentType == null || !contentType.toLowerCase().contains("multipart/form-data")) {
+            throw new InvalidInputException("Expected multipart/form-data upload.");
+        }
+        String boundary = extractBoundary(contentType);
+        if (boundary == null || boundary.isEmpty()) {
+            throw new InvalidInputException("Missing multipart boundary in Content-Type header.");
+        }
+
+        byte[] raw = readRawBytesCapped(ex.getRequestBody(), MAX_MULTIPART_BODY_BYTES);
+        byte[] boundaryBytes = ("--" + boundary).getBytes(StandardCharsets.ISO_8859_1);
+        byte[] headerSep = "\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1);
+
+        int partStart = indexOfBytes(raw, boundaryBytes, 0);
+        if (partStart < 0) {
+            throw new InvalidInputException("Malformed multipart request: boundary not found.");
+        }
+
+        String uploadedFileName = null;
+        String partMime = null;
+        byte[] fileBytes = null;
+
+        while (partStart >= 0) {
+            int afterBoundary = partStart + boundaryBytes.length;
+            if (afterBoundary + 1 < raw.length && raw[afterBoundary] == '-' && raw[afterBoundary + 1] == '-') {
+                break; // Closing boundary
+            }
+            if (afterBoundary + 1 < raw.length && raw[afterBoundary] == '\r' && raw[afterBoundary + 1] == '\n') {
+                afterBoundary += 2;
+            }
+            int headerEnd = indexOfBytes(raw, headerSep, afterBoundary);
+            if (headerEnd < 0) break;
+
+            String headersStr = new String(raw, afterBoundary, headerEnd - afterBoundary, StandardCharsets.UTF_8);
+            int dataStart = headerEnd + 4;
+            int nextBoundary = indexOfBytes(raw, boundaryBytes, dataStart);
+            if (nextBoundary < 0) break;
+
+            int dataEnd = nextBoundary;
+            if (dataEnd >= 2 && raw[dataEnd - 2] == '\r' && raw[dataEnd - 1] == '\n') {
+                dataEnd -= 2;
+            }
+
+            if (headersStr.contains("filename=\"")) {
+                uploadedFileName = extractHeaderParam(headersStr, "filename");
+                partMime = extractPartContentType(headersStr);
+                int len = Math.max(0, dataEnd - dataStart);
+                fileBytes = new byte[len];
+                System.arraycopy(raw, dataStart, fileBytes, 0, len);
+                break;
+            }
+            partStart = nextBoundary;
+        }
+
+        if (fileBytes == null || uploadedFileName == null || uploadedFileName.trim().isEmpty()) {
+            throw new InvalidInputException("No endorsement file found in upload request.");
+        }
+        if (fileBytes.length == 0) {
+            throw new InvalidInputException("Uploaded endorsement file is empty.");
+        }
+        if (fileBytes.length > MAX_UPLOAD_FILE_BYTES) {
+            throw new InvalidInputException("Endorsement file exceeds the 10 MB maximum size limit.");
+        }
+
+        String baseName = sanitizeOriginalFilename(uploadedFileName);
+        String ext = extractAllowedExtension(baseName);
+        if (ext == null) {
+            throw new InvalidInputException("Only .pdf, .jpg, .jpeg, and .png endorsement files are accepted.");
+        }
+        if (!matchesAllowedMagicBytes(ext, fileBytes)) {
+            throw new InvalidInputException("File content does not match the declared " + ext + " format.");
+        }
+
+        String resolvedMime = resolveUploadMime(ext, partMime);
+        String safeStoredName = "endorsement_" + uploader.getId() + "_" + System.currentTimeMillis() + ext;
+        app.getFileManager().saveUploadBytes(safeStoredName, fileBytes);
+
+        String docUrl = "/api/uploads/" + safeStoredName;
+        StringBuilder sb = new StringBuilder("{");
+        sb.append("\"documentName\":").append(JsonUtil.quote(baseName));
+        sb.append(",\"supportingDocumentName\":").append(JsonUtil.quote(baseName));
+        sb.append(",\"supportingDocumentUrl\":").append(JsonUtil.quote(docUrl));
+        sb.append(",\"supportingDocumentSize\":").append(fileBytes.length);
+        sb.append(",\"supportingDocumentType\":").append(JsonUtil.quote(resolvedMime));
+        sb.append(",\"isSessionOnly\":false");
+        sb.append('}');
+        sendOk(ex, 201, sb.toString());
+    }
+
+    private void handleServeUploadFile(HttpExchange ex, User actor, String filename, String displayName) throws Exception {
+        if (filename == null || filename.isEmpty() || filename.contains("..")
+                || filename.contains("/") || filename.contains("\\")) {
+            throw new InvalidInputException("Invalid document filename.");
+        }
+        String ownerPrefix = "endorsement_" + actor.getId() + "_";
+        if (!actor.canReviewApplications() && !filename.startsWith(ownerPrefix)) {
+            throw new UnauthorizedActionException("You are not authorized to access this endorsement document.");
+        }
+        File file = app.getFileManager().resolveUploadFile(filename);
+        if (file == null) {
+            throw new EntityNotFoundException("Uploaded endorsement document not found: " + filename);
+        }
+        String safeDisplay = (displayName != null && !displayName.trim().isEmpty())
+                ? sanitizeOriginalFilename(displayName) : filename;
+        String mime = guessContentType(file.getName());
+        byte[] bytes = Files.readAllBytes(file.toPath());
+        ex.getResponseHeaders().set("Content-Type", mime);
+        ex.getResponseHeaders().set("Content-Disposition", "inline; filename=\"" + safeDisplay.replace("\"", "") + "\"");
+        ex.sendResponseHeaders(200, bytes.length);
+        try (OutputStream os = ex.getResponseBody()) {
+            os.write(bytes);
+        }
+    }
+
+    private byte[] readRawBytesCapped(InputStream in, int maxBytes) throws IOException, InvalidInputException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int total = 0, read;
+        while ((read = in.read(buf)) != -1) {
+            total += read;
+            if (total > maxBytes) {
+                throw new InvalidInputException("Upload payload exceeds the 10 MB limit.");
+            }
+            out.write(buf, 0, read);
+        }
+        return out.toByteArray();
+    }
+
+    private int indexOfBytes(byte[] haystack, byte[] needle, int fromIndex) {
+        if (needle.length == 0 || haystack.length < needle.length) return -1;
+        int limit = haystack.length - needle.length;
+        for (int i = Math.max(0, fromIndex); i <= limit; i++) {
+            boolean match = true;
+            for (int j = 0; j < needle.length; j++) {
+                if (haystack[i + j] != needle[j]) {
+                    match = false;
+                    break;
+                }
+            }
+            if (match) return i;
+        }
+        return -1;
+    }
+
+    private String extractBoundary(String contentType) {
+        int idx = contentType.toLowerCase().indexOf("boundary=");
+        if (idx < 0) return null;
+        String rest = contentType.substring(idx + 9).trim();
+        int semi = rest.indexOf(';');
+        if (semi >= 0) rest = rest.substring(0, semi).trim();
+        if (rest.startsWith("\"") && rest.endsWith("\"") && rest.length() >= 2) {
+            rest = rest.substring(1, rest.length() - 1);
+        }
+        return rest;
+    }
+
+    private String extractHeaderParam(String headers, String paramName) {
+        String key = paramName + "=\"";
+        int idx = headers.indexOf(key);
+        if (idx < 0) return null;
+        int start = idx + key.length();
+        int end = headers.indexOf('"', start);
+        return end < 0 ? null : headers.substring(start, end);
+    }
+
+    private String extractPartContentType(String headers) {
+        int idx = headers.toLowerCase().indexOf("content-type:");
+        if (idx < 0) return null;
+        int start = idx + "content-type:".length();
+        int end = headers.indexOf('\r', start);
+        if (end < 0) end = headers.indexOf('\n', start);
+        if (end < 0) end = headers.length();
+        return headers.substring(start, end).trim();
+    }
+
+    private String sanitizeOriginalFilename(String name) {
+        String trimmed = name.trim();
+        int slash = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'));
+        if (slash >= 0) trimmed = trimmed.substring(slash + 1);
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < trimmed.length() && sb.length() < 120; i++) {
+            char c = trimmed.charAt(i);
+            if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+                    || c == '.' || c == '-' || c == '_' || c == ' ') {
+                sb.append(c);
+            }
+        }
+        return sb.toString().trim();
+    }
+
+    private String extractAllowedExtension(String filename) {
+        String lower = filename.toLowerCase();
+        if (lower.endsWith(".pdf")) return ".pdf";
+        if (lower.endsWith(".jpg")) return ".jpg";
+        if (lower.endsWith(".jpeg")) return ".jpeg";
+        if (lower.endsWith(".png")) return ".png";
+        return null;
+    }
+
+    private boolean matchesAllowedMagicBytes(String ext, byte[] bytes) {
+        if (".pdf".equals(ext)) {
+            return bytes.length >= 4 && bytes[0] == '%' && bytes[1] == 'P' && bytes[2] == 'D' && bytes[3] == 'F';
+        }
+        if (".jpg".equals(ext) || ".jpeg".equals(ext)) {
+            return bytes.length >= 3 && (bytes[0] & 0xFF) == 0xFF && (bytes[1] & 0xFF) == 0xD8 && (bytes[2] & 0xFF) == 0xFF;
+        }
+        if (".png".equals(ext)) {
+            return bytes.length >= 4 && (bytes[0] & 0xFF) == 0x89 && bytes[1] == 'P' && bytes[2] == 'N' && bytes[3] == 'G';
+        }
+        return false;
+    }
+
+    private String resolveUploadMime(String ext, String partMime) {
+        if (".pdf".equals(ext)) return "application/pdf";
+        if (".png".equals(ext)) return "image/png";
+        if (".jpg".equals(ext) || ".jpeg".equals(ext)) return "image/jpeg";
+        return partMime == null ? "application/octet-stream" : partMime;
     }
 
     /**
@@ -1144,6 +1470,7 @@ public class HttpApiServer {
         if (lower.endsWith(".js") || lower.endsWith(".mjs")) return "application/javascript; charset=UTF-8";
         if (lower.endsWith(".css")) return "text/css; charset=UTF-8";
         if (lower.endsWith(".svg")) return "image/svg+xml";
+        if (lower.endsWith(".pdf")) return "application/pdf";
         if (lower.endsWith(".png")) return "image/png";
         if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
         if (lower.endsWith(".webp")) return "image/webp";

@@ -373,6 +373,41 @@ public class BackendSelfTest {
             check("React Admin demo login (admin.hep@um.edu.my) & /admin/dashboard + /admin/organiser-applications + /admin/activity return 200",
                     adminLogin.status == 200 && adminDash.status == 200 && adminDash.body.contains("\"categoryDistribution\"")
                     && adminApps.status == 200 && adminAct.status == 200 && adminAct.body.contains("EVENT_CREATED"));
+
+            // UM Campus Map Coordinates check (FSKTM landmark: 3.1282, 101.6505)
+            HttpResp fsktmEvt = httpRequest("GET", base + "/api/events/E0001", kwToken, null);
+            check("UM Campus Map coordinates returned on GET /api/events/E0001 (FSKTM 3.1282, 101.6505)",
+                    fsktmEvt.status == 200 && fsktmEvt.body.contains("3.1282")
+                    && fsktmEvt.body.contains("101.6505")
+                    && fsktmEvt.body.contains("VERIFIED_CAMPUS_LANDMARK"));
+
+            // Endorsement Multipart PDF Upload + Admin Download + Unauthorized Guard
+            byte[] fakePdf = "%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n".getBytes(StandardCharsets.ISO_8859_1);
+            HttpResp pdfUp = multipartUpload(base + "/api/organiser-applications/upload", kwToken,
+                    "hep_endorsement.pdf", "application/pdf", fakePdf);
+            String uploadedUrl = JsonUtil.extractStringValueAfterKey(pdfUp.body, "supportingDocumentUrl", 0);
+            check("Multipart PDF endorsement upload returns 201 and /api/uploads/ URL",
+                    pdfUp.status == 201 && uploadedUrl != null && uploadedUrl.startsWith("/api/uploads/"));
+
+            HttpResp badUp = multipartUpload(base + "/api/organiser-applications/upload", kwToken,
+                    "malware.exe", "application/octet-stream", "MZbad".getBytes(StandardCharsets.ISO_8859_1));
+            check("Multipart upload rejects disallowed .exe extension with 400",
+                    badUp.status == 400 && badUp.body.contains("INVALID_INPUT"));
+
+            HttpResp applyWithDoc = httpRequest("POST", base + "/api/organiser/apply", kwToken,
+                    "{\"organisationName\":\"UM Robotics Guild\",\"positionTitle\":\"Secretary\","
+                    + "\"documentName\":\"hep_endorsement.pdf\",\"supportingDocumentUrl\":\"" + uploadedUrl
+                    + "\",\"supportingDocumentSize\":" + fakePdf.length
+                    + ",\"supportingDocumentType\":\"application/pdf\","
+                    + "\"reason\":\"Organizing official UM robotics workshops and campus competitions.\"}");
+            String newAppId = JsonUtil.extractStringValueAfterKey(applyWithDoc.body, "id", 0);
+            HttpResp adminDoc = httpRequest("GET", base + "/api/admin/organiser-applications/" + newAppId + "/document", adminToken, null);
+            HttpResp otherStudentDoc = httpRequest("GET", base + "/api/admin/organiser-applications/" + newAppId + "/document", token, null);
+            check("Admin can download uploaded endorsement PDF (200) while another student gets 403",
+                    applyWithDoc.status == 201 && adminDoc.status == 200
+                    && adminDoc.contentType.contains("application/pdf")
+                    && adminDoc.body.startsWith("%PDF-1.4")
+                    && otherStudentDoc.status == 403);
         } finally {
             server.stop();
         }
@@ -417,6 +452,39 @@ public class BackendSelfTest {
                         + ", got " + e.getClass().getSimpleName() + ": " + e.getMessage() + ")");
             }
         }
+    }
+
+    private static HttpResp multipartUpload(String urlStr, String bearerToken,
+                                            String filename, String mimeType, byte[] fileBytes) throws Exception {
+        String boundary = "----HappenUTestBoundary987654";
+        HttpURLConnection conn = (HttpURLConnection) URI.create(urlStr).toURL().openConnection();
+        conn.setRequestMethod("POST");
+        conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
+        if (bearerToken != null) conn.setRequestProperty("Authorization", "Bearer " + bearerToken);
+        conn.setDoOutput(true);
+        try (OutputStream os = conn.getOutputStream()) {
+            String header = "--" + boundary + "\r\n"
+                    + "Content-Disposition: form-data; name=\"file\"; filename=\"" + filename + "\"\r\n"
+                    + "Content-Type: " + mimeType + "\r\n\r\n";
+            os.write(header.getBytes(StandardCharsets.UTF_8));
+            os.write(fileBytes);
+            os.write(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
+        }
+        int status = conn.getResponseCode();
+        String ct = conn.getHeaderField("Content-Type");
+        String cors = conn.getHeaderField("Access-Control-Allow-Origin");
+        String nosniff = conn.getHeaderField("X-Content-Type-Options");
+        InputStream is = status >= 200 && status < 400 ? conn.getInputStream() : conn.getErrorStream();
+        String bodyStr = "";
+        if (is != null) {
+            java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = is.read(buf)) != -1) baos.write(buf, 0, n);
+            bodyStr = new String(baos.toByteArray(), StandardCharsets.UTF_8);
+        }
+        conn.disconnect();
+        return new HttpResp(status, bodyStr, ct, cors, nosniff);
     }
 
     private static class HttpResp {

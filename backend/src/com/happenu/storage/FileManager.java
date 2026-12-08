@@ -46,15 +46,69 @@ import java.nio.file.StandardCopyOption;
 public class FileManager {
     private final File dataDir;
     private final File reportsDir;
+    private final File uploadsDir;
 
     public FileManager(String dataDirPath, String reportsDirPath) {
         this.dataDir = new File(dataDirPath);
         this.reportsDir = new File(reportsDirPath);
+        File parent = this.dataDir.getParentFile();
+        this.uploadsDir = new File(parent == null ? "uploads" : new File(parent, "uploads").getPath());
         ensureDirectories();
+        if (!this.uploadsDir.exists()) {
+            this.uploadsDir.mkdirs();
+        }
     }
 
     public File getDataDir() { return dataDir; }
     public File getReportsDir() { return reportsDir; }
+    public File getUploadsDir() { return uploadsDir; }
+
+    public File saveUploadBytes(String safeFilename, byte[] bytes) throws DataPersistenceException {
+        if (safeFilename == null || safeFilename.isEmpty() || safeFilename.contains("..")
+                || safeFilename.contains("/") || safeFilename.contains("\\")) {
+            throw new DataPersistenceException("Invalid upload filename.", null);
+        }
+        if (!uploadsDir.exists()) {
+            uploadsDir.mkdirs();
+        }
+        File target = new File(uploadsDir, safeFilename);
+        File tmp = new File(uploadsDir, safeFilename + ".tmp");
+        try {
+            String canonicalDir = uploadsDir.getCanonicalPath();
+            String canonicalTarget = target.getCanonicalPath();
+            if (!canonicalTarget.startsWith(canonicalDir)) {
+                throw new DataPersistenceException("Upload path escapes uploads directory.", null);
+            }
+            Files.write(tmp.toPath(), bytes);
+            try {
+                Files.move(tmp.toPath(), target.toPath(),
+                        StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (IOException atomicFallback) {
+                Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            }
+            return target;
+        } catch (IOException e) {
+            throw new DataPersistenceException("Failed to save uploaded file: " + safeFilename, e);
+        }
+    }
+
+    public File resolveUploadFile(String safeFilename) {
+        if (safeFilename == null || safeFilename.isEmpty() || safeFilename.contains("..")
+                || safeFilename.contains("/") || safeFilename.contains("\\")) {
+            return null;
+        }
+        try {
+            File target = new File(uploadsDir, safeFilename);
+            String canonicalDir = uploadsDir.getCanonicalPath();
+            String canonicalTarget = target.getCanonicalPath();
+            if (canonicalTarget.startsWith(canonicalDir) && target.exists() && target.isFile()) {
+                return target;
+            }
+        } catch (IOException ignored) {
+            return null;
+        }
+        return null;
+    }
 
     public boolean hasExistingData() {
         File usersFile = new File(dataDir, "users.txt");
@@ -128,6 +182,13 @@ public class FileManager {
             if (f.length >= 28) {
                 event.setImageUrl(f[27]);
             }
+            if (f.length >= 31) {
+                double lat = parseDoubleSafe(f[28], 0.0);
+                double lng = parseDoubleSafe(f[29], 0.0);
+                if (lat != 0.0 || lng != 0.0) {
+                    event.setCoordinates(lat, lng, f[30]);
+                }
+            }
             eventManager.addLoadedEvent(event);
         }
     }
@@ -198,10 +259,15 @@ public class FileManager {
         for (int i = 0; i < lines.length; i++) {
             String[] f = TextCodec.splitFields(lines[i]);
             if (f.length < 15) continue;
-            appManager.addLoadedApplication(new OrganiserApplication(
+            OrganiserApplication oa = new OrganiserApplication(
                     f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8],
                     f[9], f[10], f[11], f[12], f[13], f[14]
-            ));
+            );
+            if (f.length >= 17) {
+                oa.setSupportingDocumentSize(parseLongSafe(f[15], 0L));
+                oa.setSupportingDocumentType(f[16]);
+            }
+            appManager.addLoadedApplication(oa);
         }
     }
 
@@ -419,6 +485,22 @@ public class FileManager {
     private int parseIntSafe(String raw, int fallback) {
         try {
             return Integer.parseInt(raw.trim());
+        } catch (Exception e) {
+            return fallback;
+        }
+    }
+
+    private double parseDoubleSafe(String raw, double fallback) {
+        try {
+            return Double.parseDouble(raw.trim());
+        } catch (Exception e) {
+            return fallback;
+        }
+    }
+
+    private long parseLongSafe(String raw, long fallback) {
+        try {
+            return Long.parseLong(raw.trim());
         } catch (Exception e) {
             return fallback;
         }

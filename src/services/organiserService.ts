@@ -114,6 +114,29 @@ export const organiserService = {
     supportingDocumentType: string;
     isSessionOnly: boolean;
   }> {
+    if (!USE_MOCK_API) {
+      const formData = new FormData();
+      formData.append('file', file);
+      const uploaded = await apiRequest<{
+        documentName: string;
+        supportingDocumentName?: string;
+        supportingDocumentUrl: string;
+        supportingDocumentSize: number;
+        supportingDocumentType: string;
+        isSessionOnly?: boolean;
+      }>('/organiser-applications/upload', {
+        method: 'POST',
+        body: formData,
+      });
+      return {
+        documentName: uploaded.documentName || uploaded.supportingDocumentName || file.name,
+        supportingDocumentUrl: uploaded.supportingDocumentUrl,
+        supportingDocumentSize: uploaded.supportingDocumentSize ?? file.size,
+        supportingDocumentType: uploaded.supportingDocumentType || file.type || 'application/octet-stream',
+        isSessionOnly: false,
+      };
+    }
+
     const sessionUrl = registerSessionEndorsementFile(ownerKey, file);
     return {
       documentName: file.name,
