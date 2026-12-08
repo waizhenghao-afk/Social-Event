@@ -408,6 +408,14 @@ public class BackendSelfTest {
                     && adminDoc.contentType.contains("application/pdf")
                     && adminDoc.body.startsWith("%PDF-1.4")
                     && otherStudentDoc.status == 403);
+
+            // Google Calendar OAuth 2.0 & Sync Integration endpoints (graceful fallback when unconfigured)
+            HttpResp gcalStatus = httpRequest("GET", base + "/api/integrations/google-calendar/status", kwToken, null);
+            HttpResp gcalDisc = httpRequest("POST", base + "/api/integrations/google-calendar/disconnect", kwToken, "{}");
+            check("Google Calendar status & disconnect return 200 with clean DISCONNECTED JSON",
+                    gcalStatus.status == 200 && gcalStatus.body.contains("\"connectionState\":\"DISCONNECTED\"")
+                    && gcalStatus.body.contains("\"backendConfigured\":false")
+                    && gcalDisc.status == 200 && gcalDisc.body.contains("\"connectionState\":\"DISCONNECTED\""));
         } finally {
             server.stop();
         }

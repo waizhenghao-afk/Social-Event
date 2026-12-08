@@ -3,6 +3,7 @@
 export type GoogleCalendarConnectionState =
   | 'DISCONNECTED'
   | 'CONNECTING'
+  | 'CONNECTED'
   | 'CONNECTED_MOCK'
   | 'ERROR';
 
@@ -24,6 +25,7 @@ export interface GoogleCalendarEventSyncRecord {
   registrationId: string;
   eventId: string;
   eventTitle: string;
+  googleEventId?: string;
   syncStatus: 'SYNCED' | 'CANCELLED_UPDATED' | 'FAILED' | 'PENDING';
   lastSyncedAt?: string;
   reminderMinutes: number;
@@ -33,6 +35,7 @@ export interface GoogleCalendarEventSyncRecord {
 export interface GoogleCalendarIntegrationStatus {
   connectionState: GoogleCalendarConnectionState;
   backendConfigured: boolean;
+  authorizationUrl?: string;
   connectedEmail?: string;
   reminderMinutes: number;
   lastSyncedAt?: string;

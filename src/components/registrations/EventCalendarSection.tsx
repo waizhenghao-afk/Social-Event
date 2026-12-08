@@ -241,7 +241,11 @@ export const EventCalendarSection: React.FC<EventCalendarSectionProps> = ({
     try {
       const connected = await googleCalendarService.connectAccount(userId, userEmail);
       setGcalStatus(connected);
-      if (connected.connectionState === 'CONNECTED_MOCK') {
+      if (connected.authorizationUrl) {
+        window.location.href = connected.authorizationUrl;
+        return;
+      }
+      if (connected.connectionState === 'CONNECTED_MOCK' || connected.connectionState === 'CONNECTED') {
         const synced = await googleCalendarService.syncRegistrations(
           userId,
           registrations,
@@ -311,7 +315,7 @@ export const EventCalendarSection: React.FC<EventCalendarSectionProps> = ({
 
   const handleReminderChange = async (minutes: number) => {
     setGcalStatus((prev) => ({ ...prev, reminderMinutes: minutes }));
-    if (gcalStatus.connectionState === 'CONNECTED_MOCK') {
+    if (gcalStatus.connectionState === 'CONNECTED_MOCK' || gcalStatus.connectionState === 'CONNECTED') {
       const updated = await googleCalendarService.syncRegistrations(userId, registrations, {
         reminderMinutes: minutes,
       });
@@ -365,7 +369,9 @@ export const EventCalendarSection: React.FC<EventCalendarSectionProps> = ({
     });
   }, [viewMode, cursorDate, weekDays]);
 
-  const isConnected = gcalStatus.connectionState === 'CONNECTED_MOCK';
+  const isConnected =
+    gcalStatus.connectionState === 'CONNECTED_MOCK' ||
+    gcalStatus.connectionState === 'CONNECTED';
 
   const statusPillClass = [
     'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold',

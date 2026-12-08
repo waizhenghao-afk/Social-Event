@@ -51,12 +51,14 @@ public class HttpApiServer {
     private static final int MAX_MULTIPART_BODY_BYTES = 10 * 1024 * 1024 + 512 * 1024; // 10.5 MB incl. headers
 
     private final HappenUApp app;
+    private final GoogleCalendarIntegrationService googleCalendarService;
     private final int port;
     private HttpServer server;
     private ExecutorService executor;
 
     public HttpApiServer(HappenUApp app, int port) {
         this.app = app;
+        this.googleCalendarService = new GoogleCalendarIntegrationService(app);
         this.port = port;
     }
 
@@ -648,21 +650,39 @@ public class HttpApiServer {
             return;
         }
 
-        // --- Google Calendar Integration Status (Honest .ics Fallback) ---
+        // --- Google Calendar OAuth 2.0 & Calendar API v3 Integration ---
         if ("GET".equals(method) && "/api/integrations/google-calendar/status".equals(path)) {
-            app.requireAuthenticatedUser(token);
-            sendOk(ex, 200, "{\"connectionState\":\"DISCONNECTED\",\"backendConfigured\":false,\"reminderMinutes\":60,\"syncedRecords\":{},\"lastError\":null}");
+            User me = app.requireAuthenticatedUser(token);
+            sendOk(ex, 200, googleCalendarService.getStatusJson(me));
             return;
         }
-        if ("POST".equals(method) && path.startsWith("/api/integrations/google-calendar/")) {
+        if ("POST".equals(method) && "/api/integrations/google-calendar/oauth/init".equals(path)) {
             User me = app.requireAuthenticatedUser(token);
-            if (path.endsWith("/disconnect")) {
-                sendOk(ex, 200, "{\"connectionState\":\"DISCONNECTED\",\"backendConfigured\":false,\"reminderMinutes\":60,\"syncedRecords\":{},\"lastError\":null}");
-                return;
-            }
-            sendOk(ex, 200, "{\"connectionState\":\"DISCONNECTED\",\"backendConfigured\":false,\"connectedEmail\":"
-                    + JsonUtil.quote(me.getEmail())
-                    + ",\"reminderMinutes\":60,\"syncedRecords\":{},\"lastError\":{\"category\":\"AUTHORISATION\",\"message\":\"Direct Google OAuth is not configured on this local server. Use the built-in .ics Calendar Download button for instant Google/Apple Calendar import!\"}}");
+            String origin = ex.getRequestHeaders().getFirst("Origin");
+            sendOk(ex, 200, googleCalendarService.initOAuthJson(me, origin));
+            return;
+        }
+        if ("GET".equals(method) && "/api/integrations/google-calendar/oauth/callback".equals(path)) {
+            String redirectUrl = googleCalendarService.handleOAuthCallbackRedirect(
+                    JsonUtil.getField(query, "code"),
+                    JsonUtil.getField(query, "state"),
+                    JsonUtil.getField(query, "error")
+            );
+            ex.getResponseHeaders().set("Location", redirectUrl);
+            ex.sendResponseHeaders(302, -1);
+            ex.close();
+            return;
+        }
+        if ("POST".equals(method) && "/api/integrations/google-calendar/sync".equals(path)) {
+            User me = app.requireAuthenticatedUser(token);
+            KeyValuePair[] body = readJsonBody(ex);
+            int reminder = parseIntOrDefault(JsonUtil.getField(body, "reminderMinutes"), 60, 5, 1440);
+            sendOk(ex, 200, googleCalendarService.syncRegistrationsJson(me, reminder));
+            return;
+        }
+        if ("POST".equals(method) && "/api/integrations/google-calendar/disconnect".equals(path)) {
+            User me = app.requireAuthenticatedUser(token);
+            sendOk(ex, 200, googleCalendarService.disconnectJson(me));
             return;
         }
 
