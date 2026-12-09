@@ -189,12 +189,12 @@ export const LoginPage: React.FC = () => {
                   type="button"
                   disabled={isSubmitting}
                   onClick={() =>
-                    void handleSignIn('ainasofea@siswa.um.edu.my', DEFAULT_MOCK_PASSWORD)
+                    void handleSignIn('pekom@siswa.um.edu.my', DEFAULT_MOCK_PASSWORD)
                   }
                   className="surface-titanium rounded-xl px-3 py-2 text-left text-xs transition hover:border-[#15803D]/45 dark:hover:border-[#34D399]/45"
                 >
                   <span className="block font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
-                    Aina Sofea
+                    PEKOM UM Events Desk
                   </span>
                   <span className="text-[11px] text-[#6E6E73] dark:text-[#9CA3AF]">
                     Approved Organiser

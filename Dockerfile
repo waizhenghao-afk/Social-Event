@@ -1,9 +1,10 @@
-# Stage 1: Build the React/Vite frontend connected to same-origin Java /api
+﻿# Stage 1: Build the React/Vite frontend connected to same-origin Java /api
 FROM node:22-alpine AS frontend-build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY index.html tsconfig.json tsconfig.app.json vite.config.ts tailwind.config.ts postcss.config.js ./
+COPY public ./public
 COPY src ./src
 ENV VITE_USE_MOCK_API=false
 ENV VITE_API_BASE_URL=/api

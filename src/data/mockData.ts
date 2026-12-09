@@ -32,8 +32,8 @@ export const MOCK_USERS: User[] = [
   },
   {
     id: 'usr_02',
-    name: 'Aina Sofea',
-    email: 'ainasofea@siswa.um.edu.my',
+    name: 'PEKOM UM Events Desk',
+    email: 'pekom@siswa.um.edu.my',
     matricNumber: 'U2304419',
     faculty: 'Faculty of Computer Science & Information Technology (FSKTM)',
     role: 'ORGANISER',
