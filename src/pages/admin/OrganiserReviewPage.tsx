@@ -10,11 +10,14 @@ import {
   Mail,
   Search,
   ShieldCheck,
+  Loader2,
+  Sparkles,
   UserCheck,
   XCircle,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { adminService } from '../../services/adminService';
+import { aiService, AIResultResponse } from '../../services/aiService';
 import { API_BASE_URL, getAuthToken } from '../../services/apiClient';
 import {
   AdminOrganiserApplication,
@@ -67,6 +70,29 @@ export const OrganiserReviewPage: React.FC = () => {
   const [rejectionReason, setRejectionReason] = useState('');
   const [rejectionInputError, setRejectionInputError] = useState<string | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [aiAssessment, setAiAssessment] = useState<AIResultResponse | null>(null);
+  const [isAssessingAi, setIsAssessingAi] = useState(false);
+  const [aiAssessError, setAiAssessError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setAiAssessment(null);
+    setAiAssessError(null);
+  }, [selectedAppId]);
+
+  const handleRunAiAssessment = async (applicationId: string) => {
+    setIsAssessingAi(true);
+    setAiAssessError(null);
+    try {
+      const res = await aiService.assessOrganiserApplication(applicationId);
+      setAiAssessment(res);
+    } catch (err) {
+      setAiAssessError(
+        err instanceof Error ? err.message : 'Unable to run ILMU AI assessment right now.'
+      );
+    } finally {
+      setIsAssessingAi(false);
+    }
+  };
 
   const loadApplications = useCallback(async () => {
     setIsLoading(true);
@@ -401,30 +427,77 @@ export const OrganiserReviewPage: React.FC = () => {
                   </p>
                 </div>
 
-                {selectedApplication.status === 'PENDING' && (
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <button
-                      type="button"
-                      disabled={isProcessing}
-                      onClick={() => setApproveTarget(selectedApplication)}
-                      className="inline-flex items-center gap-1.5 rounded-full bg-[#15803D] px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#166534] disabled:opacity-60 dark:bg-[#10B981] dark:text-[#051B11] dark:hover:bg-[#34D399]"
-                    >
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      <span>Approve</span>
-                    </button>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  {selectedApplication.status === 'PENDING' && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={isProcessing}
+                        onClick={() => setApproveTarget(selectedApplication)}
+                        className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-[#15803D] px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#166534] disabled:opacity-60 dark:bg-[#10B981] dark:text-[#051B11] dark:hover:bg-[#34D399]"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        <span>Approve</span>
+                      </button>
 
-                    <button
-                      type="button"
-                      disabled={isProcessing}
-                      onClick={() => handleOpenRejectDialog(selectedApplication)}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-rose-200 bg-rose-50/85 px-4 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 disabled:opacity-60 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300 dark:hover:bg-rose-500/25"
-                    >
-                      <XCircle className="h-3.5 w-3.5" />
-                      <span>Reject</span>
-                    </button>
-                  </div>
-                )}
+                      <button
+                        type="button"
+                        disabled={isProcessing}
+                        onClick={() => handleOpenRejectDialog(selectedApplication)}
+                        className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-rose-200 bg-rose-50/85 px-4 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 disabled:opacity-60 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300 dark:hover:bg-rose-500/25"
+                      >
+                        <XCircle className="h-3.5 w-3.5" />
+                        <span>Reject</span>
+                      </button>
+                    </>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={isAssessingAi}
+                    onClick={() => void handleRunAiAssessment(selectedApplication.id)}
+                    className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-indigo-200 bg-indigo-50/90 px-4 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100 disabled:opacity-60 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300 dark:hover:bg-indigo-500/25"
+                  >
+                    {isAssessingAi ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="h-3.5 w-3.5" />
+                    )}
+                    <span>{isAssessingAi ? 'Checking...' : 'Run ILMU AI Check'}</span>
+                  </button>
+                </div>
               </div>
+
+              {aiAssessError && (
+                <div
+                  role="alert"
+                  className="mt-4 flex items-start gap-2.5 rounded-2xl border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300"
+                >
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>{aiAssessError}</span>
+                </div>
+              )}
+
+              {aiAssessment && (
+                <div className="mt-4 rounded-2xl border border-indigo-200/80 bg-indigo-50/70 p-4 dark:border-indigo-500/30 dark:bg-indigo-500/10">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-900 dark:text-indigo-200">
+                      <Sparkles className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+                      <span>
+                        {aiAssessment.aiGenerated
+                          ? 'ILMU AI Completeness Assessment'
+                          : 'HappenU Verification Checklist (Offline Fallback)'}
+                      </span>
+                    </span>
+                    <span className="text-[11px] font-medium text-indigo-700/80 dark:text-indigo-300/80">
+                      Advisory only — human decision required
+                    </span>
+                  </div>
+                  <p className="mt-2 whitespace-pre-line text-xs leading-relaxed text-indigo-950 dark:text-indigo-100">
+                    {aiAssessment.content}
+                  </p>
+                </div>
+              )}
 
               {/* Applicant Metadata */}
               <div className="mt-5 grid gap-4 sm:grid-cols-2">

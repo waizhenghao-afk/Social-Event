@@ -7,12 +7,18 @@ import {
   Calendar,
   CalendarRange,
   CheckCircle2,
+  Copy,
+  Download,
+  FileText,
+  Loader2,
   PlusCircle,
   Sparkles,
   Users,
+  X,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { organiserService } from '../../services/organiserService';
+import { aiService, AIResultResponse } from '../../services/aiService';
 import { Event } from '../../types/event';
 import { OrganiserApplication } from '../../types/organiser';
 import { Registration } from '../../types/registration';
@@ -41,6 +47,53 @@ export const OrganiserDashboardPage: React.FC = () => {
   const [application, setApplication] = useState<OrganiserApplication | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [impactReport, setImpactReport] = useState<AIResultResponse | null>(null);
+  const [isGeneratingReport, setIsGeneratingReport] = useState(false);
+  const [reportError, setReportError] = useState<string | null>(null);
+  const [copiedReport, setCopiedReport] = useState(false);
+
+  const handleGenerateImpactReport = async () => {
+    setIsGeneratingReport(true);
+    setReportError(null);
+    setCopiedReport(false);
+    try {
+      const res = await aiService.generateImpactReport();
+      setImpactReport(res);
+    } catch (err) {
+      setReportError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to generate SDG Impact Report right now.'
+      );
+    } finally {
+      setIsGeneratingReport(false);
+    }
+  };
+
+  const handleDownloadImpactReport = () => {
+    if (!impactReport?.content) return;
+    const blob = new Blob([impactReport.content], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    link.href = url;
+    link.download = `HappenU_SDG_Impact_Report_${dateStamp}.txt`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleCopyImpactReport = async () => {
+    if (!impactReport?.content) return;
+    try {
+      await navigator.clipboard.writeText(impactReport.content);
+      setCopiedReport(true);
+      window.setTimeout(() => setCopiedReport(false), 2000);
+    } catch {
+      // Clipboard fallback ignored
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -136,14 +189,38 @@ export const OrganiserDashboardPage: React.FC = () => {
 
             <Link
               to="/organiser/events"
-              className="surface-titanium inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-xs font-semibold text-[#1D1D1F] transition hover:border-[#15803D]/45 hover:text-[#15803D] dark:text-[#F5F5F7] dark:hover:border-[#34D399]/45 dark:hover:text-[#34D399]"
+              className="surface-titanium inline-flex items-center gap-2 whitespace-nowrap rounded-full px-5 py-2.5 text-xs font-semibold text-[#1D1D1F] transition hover:border-[#15803D]/45 hover:text-[#15803D] dark:text-[#F5F5F7] dark:hover:border-[#34D399]/45 dark:hover:text-[#34D399]"
             >
-              <CalendarRange className="h-4 w-4 text-[#15803D] dark:text-[#34D399]" />
+              <CalendarRange className="h-4 w-4 shrink-0 text-[#15803D] dark:text-[#34D399]" />
               <span>Manage Events</span>
             </Link>
+
+            <button
+              type="button"
+              disabled={isGeneratingReport}
+              onClick={() => void handleGenerateImpactReport()}
+              className="inline-flex items-center gap-2 whitespace-nowrap rounded-full border border-[#15803D]/35 bg-[#E3ECE6]/85 px-5 py-2.5 text-xs font-semibold text-[#1B4332] shadow-sm transition hover:border-[#15803D] hover:bg-[#D5E6DB] disabled:opacity-60 dark:border-[#34D399]/35 dark:bg-[#10B981]/15 dark:text-[#34D399] dark:hover:bg-[#10B981]/25"
+            >
+              {isGeneratingReport ? (
+                <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+              ) : (
+                <FileText className="h-4 w-4 shrink-0" />
+              )}
+              <span>{isGeneratingReport ? 'Generating Report...' : 'Export SDG Impact Report'}</span>
+            </button>
           </div>
         </div>
       </section>
+
+      {reportError && (
+        <div
+          role="alert"
+          className="flex items-start gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300"
+        >
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{reportError}</span>
+        </div>
+      )}
 
       {error && (
         <div
@@ -407,7 +484,72 @@ export const OrganiserDashboardPage: React.FC = () => {
           )}
         </section>
       </div>
+
+      {impactReport && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="sdg-impact-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
+        >
+          <div className="surface-matte flex max-h-[85vh] w-full max-w-2xl flex-col rounded-[28px] border border-[#E5E5EA] p-6 shadow-2xl dark:border-[#272E3B]">
+            <div className="flex items-start justify-between gap-4 border-b border-[#E5E5EA] pb-4 dark:border-[#272E3B]">
+              <div>
+                <div className="inline-flex items-center gap-1.5 rounded-full border border-[#15803D]/25 bg-[#E3ECE6] px-2.5 py-0.5 text-[11px] font-semibold text-[#1B4332] dark:border-[#34D399]/30 dark:bg-[#10B981]/15 dark:text-[#34D399]">
+                  <Sparkles className="h-3 w-3" />
+                  <span>
+                    {impactReport.aiGenerated
+                      ? 'Generated with ILMU AI'
+                      : 'HappenU Offline Fallback Report'}
+                  </span>
+                </div>
+                <h2
+                  id="sdg-impact-modal-title"
+                  className="mt-2 font-display text-lg font-bold text-[#1D1D1F] dark:text-[#F5F5F7]"
+                >
+                  UN SDG Community Impact Report
+                </h2>
+                {impactReport.notice && (
+                  <p className="mt-0.5 text-xs text-[#6E6E73] dark:text-[#9CA3AF]">
+                    {impactReport.notice}
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setImpactReport(null)}
+                aria-label="Close impact report modal"
+                className="rounded-full p-1.5 text-[#6E6E73] transition hover:bg-[#E5E5EA]/70 hover:text-[#1D1D1F] dark:text-[#9CA3AF] dark:hover:bg-[#272E3B] dark:hover:text-[#F5F5F7]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <pre className="mt-4 flex-1 overflow-auto whitespace-pre-wrap rounded-2xl border border-[#E5E5EA] bg-[#FAF9F6] p-4 font-mono text-xs leading-relaxed text-[#1D1D1F] dark:border-[#272E3B] dark:bg-[#0F131A] dark:text-[#E5E7EB]">
+              {impactReport.content}
+            </pre>
+
+            <div className="mt-4 flex flex-wrap items-center justify-end gap-2.5 border-t border-[#E5E5EA] pt-4 dark:border-[#272E3B]">
+              <button
+                type="button"
+                onClick={() => void handleCopyImpactReport()}
+                className="surface-titanium inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-4 py-2 text-xs font-semibold text-[#1D1D1F] transition hover:border-[#15803D]/45 hover:text-[#15803D] dark:text-[#F5F5F7] dark:hover:text-[#34D399]"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                <span>{copiedReport ? 'Copied!' : 'Copy Text'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadImpactReport}
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-[#15803D] px-5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#166534] dark:bg-[#10B981] dark:text-[#051B11] dark:hover:bg-[#34D399]"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>Download .txt</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
-

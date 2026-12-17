@@ -21,6 +21,7 @@ import {
 import {
   aiService,
   EventSafetyScanResponse,
+  AIResultResponse,
   ParsedAnnouncementResponse,
 } from '../../services/aiService';
 import { CreateOrUpdateEventRequest, Event, EventStatus } from '../../types/event';
@@ -178,6 +179,9 @@ export const EventForm: React.FC<EventFormProps> = ({
   const [isParsing, setIsParsing] = useState(false);
   const [parseError, setParseError] = useState<string | null>(null);
   const [parseResult, setParseResult] = useState<ParsedAnnouncementResponse | null>(null);
+  const [isClassifying, setIsClassifying] = useState(false);
+  const [classifyResult, setClassifyResult] = useState<AIResultResponse | null>(null);
+  const [classifyError, setClassifyError] = useState<string | null>(null);
   const [overwriteExisting, setOverwriteExisting] = useState(false);
   const [extractedFields, setExtractedFields] = useState<Set<string>>(new Set());
 
@@ -403,6 +407,32 @@ export const EventForm: React.FC<EventFormProps> = ({
       );
     } finally {
       setIsParsing(false);
+    }
+  };
+
+  const handleClassifyCategory = async () => {
+    const t = title.trim();
+    const d = (description.trim() || shortDescription.trim());
+    if (!t && !d) {
+      setClassifyError('Enter an Event Title or Description first so ILMU AI can classify it.');
+      return;
+    }
+    setClassifyError(null);
+    setClassifyResult(null);
+    setIsClassifying(true);
+    try {
+      const res = await aiService.classifyEvent(t, d);
+      const match = res.content.match(/Category\s*:\s*([^\n\r]+)/i);
+      if (match && match[1]) {
+        setCategory(mapCategoryToOption(match[1].trim()));
+      }
+      setClassifyResult(res);
+    } catch (err) {
+      setClassifyError(
+        err instanceof Error ? err.message : 'Unable to classify category right now.'
+      );
+    } finally {
+      setIsClassifying(false);
     }
   };
 
@@ -705,9 +735,20 @@ export const EventForm: React.FC<EventFormProps> = ({
             </div>
 
             <div>
-              <label htmlFor="evt-category" className={labelClass}>
-                Event Category <span className="text-rose-500">*</span>
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="evt-category" className={labelClass}>
+                  Event Category <span className="text-rose-500">*</span>
+                </label>
+                <button
+                  type="button"
+                  disabled={isClassifying}
+                  onClick={() => void handleClassifyCategory()}
+                  className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-[#15803D]/35 bg-[#E3ECE6]/85 px-3 py-0.5 text-[11px] font-semibold text-[#1B4332] transition hover:border-[#15803D] hover:bg-[#D5E6DB] disabled:opacity-60 dark:border-[#34D399]/35 dark:bg-[#10B981]/15 dark:text-[#34D399] dark:hover:bg-[#10B981]/25"
+                >
+                  <Sparkles className="h-3 w-3 shrink-0" />
+                  <span>{isClassifying ? 'Classifying...' : 'Auto-Classify with AI'}</span>
+                </button>
+              </div>
               <select
                 id="evt-category"
                 value={category}
@@ -720,6 +761,14 @@ export const EventForm: React.FC<EventFormProps> = ({
                   </option>
                 ))}
               </select>
+              {classifyError && (
+                <p className="mt-1.5 text-[11px] text-rose-600 dark:text-rose-400">{classifyError}</p>
+              )}
+              {classifyResult && (
+                <p className="mt-1.5 whitespace-pre-line rounded-xl border border-[#15803D]/25 bg-[#E3ECE6]/55 px-3 py-2 text-[11px] leading-relaxed text-[#1B4332] dark:border-[#34D399]/25 dark:bg-[#10B981]/10 dark:text-[#A7F3D0]">
+                  {classifyResult.content}
+                </p>
+              )}
               {errors.category && (
                 <p className="mt-1.5 text-xs text-rose-600 dark:text-rose-400">{errors.category}</p>
               )}
