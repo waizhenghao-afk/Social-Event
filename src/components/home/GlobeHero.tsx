@@ -1,4 +1,4 @@
-ï»¿import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ChevronDown, Map as MapIcon } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
@@ -49,7 +49,7 @@ const GLOBE_CENTER_Y = STAGE_HEIGHT / 2;
 const GLOBE_RADIUS = 162;
 const PLANET_AXIAL_TILT_RAD = 0.16;
 /**
- * Initial yaw faces directly toward Universiti Malaya (101.6544Â° E)
+ * Initial yaw faces directly toward Universiti Malaya (101.6544° E)
  * so the central-western valley (Varsity Lake, Library, Perdanasiswa, DTC),
  * eastern sector (Rimba Ilmu, FSKTM), and southeastern UM Arena are all visible.
  */
@@ -715,8 +715,11 @@ export const GlobeHero: React.FC<GlobeHeroProps> = ({ events, onExploreClick }) 
       const canvas = canvasRef.current;
       if (canvas) {
         const dpr = window.devicePixelRatio || 1;
-        const targetW = STAGE_WIDTH * dpr;
-        const targetH = STAGE_HEIGHT * dpr;
+        const isMobileStage = window.innerWidth < 768;
+        const viewW = isMobileStage ? STAGE_HEIGHT : STAGE_WIDTH;
+        const viewH = STAGE_HEIGHT;
+        const targetW = Math.round(viewW * dpr);
+        const targetH = Math.round(viewH * dpr);
         if (canvas.width !== targetW || canvas.height !== targetH) {
           canvas.width = targetW;
           canvas.height = targetH;
@@ -726,7 +729,10 @@ export const GlobeHero: React.FC<GlobeHeroProps> = ({ events, onExploreClick }) 
         if (ctx) {
           ctx.save();
           ctx.scale(dpr, dpr);
-          ctx.clearRect(0, 0, STAGE_WIDTH, STAGE_HEIGHT);
+          ctx.clearRect(0, 0, viewW, viewH);
+          if (isMobileStage) {
+            ctx.translate(-(STAGE_WIDTH - viewW) / 2, 0);
+          }
 
           // 1. Subtle Atmospheric Edge Glow
           const outerHalo = ctx.createRadialGradient(
@@ -778,7 +784,7 @@ export const GlobeHero: React.FC<GlobeHeroProps> = ({ events, onExploreClick }) 
           );
           ctx.fill();
 
-          // 3. Base 3D Botanical Campus Sphere (Continuous Campus Ground Across All 360Â°)
+          // 3. Base 3D Botanical Campus Sphere (Continuous Campus Ground Across All 360°)
           const sphereGrad = ctx.createRadialGradient(
             GLOBE_CENTER_X - GLOBE_RADIUS * 0.36,
             GLOBE_CENTER_Y - GLOBE_RADIUS * 0.36,
@@ -1016,7 +1022,7 @@ export const GlobeHero: React.FC<GlobeHeroProps> = ({ events, onExploreClick }) 
 
         <p className="mt-3.5 max-w-xl text-sm leading-relaxed text-[#6E6E73] dark:text-[#9CA3AF] sm:text-base">
           Discover campus workshops, cultural nights, and club activities across Universiti Malaya
-          â€” curated for you.
+          — curated for you.
         </p>
       </div>
 
@@ -1046,8 +1052,8 @@ export const GlobeHero: React.FC<GlobeHeroProps> = ({ events, onExploreClick }) 
                 isDraggingRef.current = false;
                 pointerDownPosRef.current = null;
               }}
-              className="relative aspect-[860/460] max-h-[460px] min-h-[290px] w-full cursor-pointer select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#15803D]/40 active:cursor-grabbing"
-              aria-label="Interactive Full-Globe 3D Universiti Malaya Campus Map â€” click or tap to unroll the real UM campus scroll"
+              className="relative mx-auto aspect-square w-full max-w-[min(100%,340px,58svh)] cursor-pointer select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#15803D]/40 active:cursor-grabbing md:aspect-[860/460] md:max-h-[460px] md:min-h-[290px] md:max-w-[860px]"
+              aria-label="Interactive Full-Globe 3D Universiti Malaya Campus Map — click or tap to unroll the real UM campus scroll"
             >
               <canvas ref={canvasRef} className="h-full w-full" />
 
@@ -1157,7 +1163,7 @@ export const GlobeHero: React.FC<GlobeHeroProps> = ({ events, onExploreClick }) 
               </p>
 
               <p className="mt-0.5 text-[11px] tabular-nums text-[#6E6E73] dark:text-[#9CA3AF]">
-                {UM_HUB_COORDINATES.city} <span className="mx-1.5 opacity-45">Â·</span>{' '}
+                {UM_HUB_COORDINATES.city} <span className="mx-1.5 opacity-45">·</span>{' '}
                 {UM_HUB_COORDINATES.coordinatesLabel}
               </p>
 
@@ -1204,12 +1210,12 @@ export const GlobeHero: React.FC<GlobeHeroProps> = ({ events, onExploreClick }) 
       <div className="mt-2 flex flex-col items-center gap-2.5 text-center">
         <p className="text-xs text-[#6E6E73] dark:text-[#9CA3AF]">
           {isScrollModeActive
-            ? 'Unrolled UM Pantai Valley map â€” click any green event marker or return to the 3D globe'
+            ? 'Unrolled UM Pantai Valley map — click any green event marker or return to the 3D globe'
             : isGlobeHovered
-            ? 'Click globe to unroll real UM campus map â€” or drag to inspect 3D landmarks'
+            ? 'Click globe to unroll real UM campus map — or drag to inspect 3D landmarks'
             : hoveredCardId
-            ? 'Event preview paused â€” click to open event details'
-            : 'Click the globe to unroll UM campus map â€¢ Drag to rotate â€¢ Instant registration'}
+            ? 'Event preview paused — click to open event details'
+            : 'Click the globe to unroll UM campus map • Drag to rotate • Instant registration'}
         </p>
 
         <button
