@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertCircle,
@@ -9,13 +9,20 @@ import {
   FileImage,
   ImagePlus,
   Info,
+  Loader2,
   MapPin,
   RefreshCw,
+  ShieldAlert,
   ShieldCheck,
   Sparkles,
   Trash2,
   Users,
 } from 'lucide-react';
+import {
+  aiService,
+  EventSafetyScanResponse,
+  ParsedAnnouncementResponse,
+} from '../../services/aiService';
 import { CreateOrUpdateEventRequest, Event, EventStatus } from '../../types/event';
 
 interface EventFormProps {
@@ -167,6 +174,17 @@ export const EventForm: React.FC<EventFormProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [savedEvent, setSavedEvent] = useState<Event | null>(null);
 
+  const [rawAnnouncement, setRawAnnouncement] = useState('');
+  const [isParsing, setIsParsing] = useState(false);
+  const [parseError, setParseError] = useState<string | null>(null);
+  const [parseResult, setParseResult] = useState<ParsedAnnouncementResponse | null>(null);
+  const [overwriteExisting, setOverwriteExisting] = useState(false);
+  const [extractedFields, setExtractedFields] = useState<Set<string>>(new Set());
+
+  const [safetyScan, setSafetyScan] = useState<EventSafetyScanResponse | null>(null);
+  const [safetyError, setSafetyError] = useState<string | null>(null);
+  const [isScanningSafety, setIsScanningSafety] = useState(false);
+
   useEffect(() => {
     if (!initialEvent) return;
     const s = splitIsoToDateAndTime(initialEvent.startDateTime);
@@ -293,6 +311,101 @@ export const EventForm: React.FC<EventFormProps> = ({
     return Object.keys(next).length === 0;
   };
 
+  const mapCategoryToOption = (raw?: string): string => {
+    if (!raw) return category;
+    const match = EVENT_CATEGORIES.find(
+      (cat) => cat.toLowerCase() === raw.trim().toLowerCase()
+    );
+    return match ?? 'Community';
+  };
+
+  const handleParseAnnouncement = async () => {
+    const trimmed = rawAnnouncement.trim();
+    if (trimmed.length < 15) {
+      setParseError('Paste a full WhatsApp or Telegram event announcement (at least 15 characters).');
+      return;
+    }
+
+    setParseError(null);
+    setParseResult(null);
+    setIsParsing(true);
+
+    try {
+      const response = await aiService.parseAnnouncement(trimmed);
+      const p = response.parsedEvent;
+      const updated = new Set<string>();
+
+      const applyIfAllowed = (
+        fieldKey: string,
+        currentValue: string,
+        nextValue: string | undefined,
+        setter: (val: string) => void
+      ) => {
+        const cleanNext = nextValue?.trim() ?? '';
+        if (!cleanNext) return;
+        if (overwriteExisting || !currentValue.trim()) {
+          setter(cleanNext);
+          updated.add(fieldKey);
+        }
+      };
+
+      applyIfAllowed('title', title, p.title, setTitle);
+
+      if (p.category && (overwriteExisting || !title.trim())) {
+        setCategory(mapCategoryToOption(p.category));
+        updated.add('category');
+      }
+
+      const shortFromDesc = p.description
+        ? p.description.replace(/\s+/g, ' ').trim().slice(0, 175)
+        : '';
+      applyIfAllowed('shortDescription', shortDescription, shortFromDesc, setShortDescription);
+      applyIfAllowed('description', description, p.description, setDescription);
+
+      applyIfAllowed('eventDate', eventDate, p.eventDate, setEventDate);
+      applyIfAllowed('startTime', startTime, p.startTime, setStartTime);
+      applyIfAllowed('endTime', endTime, p.endTime, setEndTime);
+
+      if (p.registrationDeadline?.trim()) {
+        const deadlineLocal = `${p.registrationDeadline.trim()}T23:59`;
+        applyIfAllowed(
+          'registrationDeadline',
+          registrationDeadline,
+          deadlineLocal,
+          setRegistrationDeadline
+        );
+      }
+
+      applyIfAllowed('venue', venue, p.venue, setVenue);
+
+      if (p.registrationInfo?.trim() || p.targetAudience?.trim()) {
+        const extraDetail = [p.targetAudience, p.registrationInfo].filter(Boolean).join(' · ');
+        applyIfAllowed('venueLocationDetail', venueLocationDetail, extraDetail, setVenueLocationDetail);
+      }
+
+      if (
+        Number.isFinite(p.capacity) &&
+        p.capacity > 0 &&
+        (overwriteExisting || capacity === '80' || !capacity.trim())
+      ) {
+        setCapacity(String(p.capacity));
+        updated.add('capacity');
+      }
+
+      setExtractedFields(updated);
+      setParseResult(response);
+      setErrors({});
+    } catch (err) {
+      setParseError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to reach the ILMU AI parser right now. Please try again or fill in the form manually.'
+      );
+    } finally {
+      setIsParsing(false);
+    }
+  };
+
   const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitError(null);
@@ -326,6 +439,21 @@ export const EventForm: React.FC<EventFormProps> = ({
       const result = await onSubmit(payload);
       setSavedEvent(result);
       window.scrollTo({ top: 0, behavior: 'smooth' });
+
+      setSafetyScan(null);
+      setSafetyError(null);
+      setIsScanningSafety(true);
+      aiService
+        .scanEventSafety(result.id)
+        .then((scan) => setSafetyScan(scan))
+        .catch((scanErr) =>
+          setSafetyError(
+            scanErr instanceof Error
+              ? scanErr.message
+              : 'Scam Shield assessment is temporarily unavailable.'
+          )
+        )
+        .finally(() => setIsScanningSafety(false));
     } catch (err) {
       setSubmitError(
         err instanceof Error ? err.message : 'Unable to save event changes right now.'
@@ -391,6 +519,51 @@ export const EventForm: React.FC<EventFormProps> = ({
               )}
             </div>
           </div>
+          {(isScanningSafety || safetyScan || safetyError) && (
+            <div className="mt-4 border-t border-[#E5E5EA] pt-4 dark:border-[#272E3B]">
+              {isScanningSafety && (
+                <div className="flex items-center gap-2 text-xs text-[#6E6E73] dark:text-[#9CA3AF]">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[#15803D] dark:text-[#34D399]" />
+                  <span>Running Scam Shield safety check...</span>
+                </div>
+              )}
+
+              {safetyError && (
+                <div className="flex items-start gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300">
+                  <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>Scam Shield assessment unavailable: {safetyError}</span>
+                </div>
+              )}
+
+              {safetyScan && (
+                <div
+                  className={`flex items-start gap-3 rounded-2xl border px-4 py-3 text-xs ${
+                    safetyScan.riskLevel === 'HIGH_RISK'
+                      ? 'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300'
+                      : safetyScan.riskLevel === 'CAUTION'
+                      ? 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300'
+                      : 'border-[#15803D]/25 bg-[#E3ECE6]/60 text-[#15803D] dark:border-[#34D399]/30 dark:bg-[#10B981]/10 dark:text-[#34D399]'
+                  }`}
+                >
+                  {safetyScan.riskLevel === 'SAFE' ? (
+                    <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
+                  ) : (
+                    <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
+                  )}
+                  <div>
+                    <p className="font-semibold">
+                      Scam Shield Assessment: {safetyScan.riskLevel.replace('_', ' ')}
+                      {safetyScan.fallbackUsed ? ' (Offline Check)' : ' (AI-Assisted)'}
+                    </p>
+                    <p className="mt-0.5">{safetyScan.explanation}</p>
+                    <p className="mt-1 text-[11px] opacity-80">
+                      {safetyScan.notice} This automated check is not official HEP endorsement.
+                    </p>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -405,6 +578,105 @@ export const EventForm: React.FC<EventFormProps> = ({
       )}
 
       <form onSubmit={handleFormSubmit} noValidate className="space-y-6">
+        {/* 0. ILMU AI Event Announcement Parser */}
+        {mode === 'create' && (
+          <section className="surface-matte rounded-[28px] border-[#15803D]/25 p-6 dark:border-[#34D399]/25 sm:p-7">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2.5">
+                  <Sparkles className="h-4 w-4 text-[#15803D] dark:text-[#34D399]" />
+                  <h2 className="font-display text-lg font-bold text-[#1D1D1F] dark:text-[#F5F5F7]">
+                    AI Event Announcement Parser
+                  </h2>
+                </div>
+                <p className="mt-1 text-xs text-[#6E6E73] dark:text-[#9CA3AF]">
+                  Have an event announcement? Let ILMU AI turn it into a structured event in seconds.
+                </p>
+              </div>
+              <label className="inline-flex cursor-pointer items-center gap-2 text-[11px] font-medium text-[#6E6E73] dark:text-[#9CA3AF]">
+                <input
+                  type="checkbox"
+                  checked={overwriteExisting}
+                  onChange={(e) => setOverwriteExisting(e.target.checked)}
+                  className="h-3.5 w-3.5 rounded accent-[#15803D]"
+                />
+                <span>Overwrite already-filled fields</span>
+              </label>
+            </div>
+
+            <textarea
+              id="evt-raw-announcement"
+              rows={5}
+              value={rawAnnouncement}
+              onChange={(e) => setRawAnnouncement(e.target.value)}
+              placeholder="Example: Guys! Jom join PEKOM AI Bootcamp kat FSKTM DK1 this 18 Dec, 2pm-5pm! Free entry & merit provided. Max 80 pax je, daftar before 16 Dec tau! All UM students welcome."
+              className={`${inputClass} mt-4`}
+            />
+
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={handleParseAnnouncement}
+                disabled={isParsing || !rawAnnouncement.trim()}
+                className="inline-flex items-center gap-2 rounded-full bg-[#15803D] px-5 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#166534] disabled:cursor-not-allowed disabled:opacity-60 dark:bg-[#10B981] dark:text-[#051B11] dark:hover:bg-[#34D399]"
+              >
+                {isParsing ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    Parsing with ILMU AI...
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="h-3.5 w-3.5" />
+                    Parse with ILMU AI
+                  </>
+                )}
+              </button>
+
+              {extractedFields.size > 0 && (
+                <span className="text-[11px] font-medium text-[#15803D] dark:text-[#34D399]">
+                  {extractedFields.size} field(s) populated — review and edit below before creating.
+                </span>
+              )}
+            </div>
+
+            {parseError && (
+              <div
+                role="alert"
+                className="mt-3 flex items-start gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300"
+              >
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{parseError}</span>
+              </div>
+            )}
+
+            {parseResult && (
+              <div
+                role="status"
+                className={`mt-3 flex items-start gap-2 rounded-2xl border px-4 py-3 text-xs ${
+                  parseResult.fallbackUsed
+                    ? 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300'
+                    : 'border-[#15803D]/25 bg-[#E3ECE6]/60 text-[#15803D] dark:border-[#34D399]/30 dark:bg-[#10B981]/10 dark:text-[#34D399]'
+                }`}
+              >
+                {parseResult.fallbackUsed ? (
+                  <Info className="mt-0.5 h-4 w-4 shrink-0" />
+                ) : (
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+                )}
+                <div>
+                  <p className="font-semibold">
+                    {parseResult.aiGenerated
+                      ? 'Extracted with ILMU AI'
+                      : 'Extracted with HappenU Offline Parser (Fallback)'}
+                  </p>
+                  <p className="mt-0.5 opacity-90">{parseResult.notice}</p>
+                </div>
+              </div>
+            )}
+          </section>
+        )}
+
         {/* 1. Basic Information */}
         <section className="surface-matte rounded-[28px] p-6 sm:p-7">
           <div className="flex items-center gap-2.5">
